@@ -19,6 +19,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(null);
   const [search, setSearch] = useState('');
+  const [submittedSearch, setSubmittedSearch] = useState('');
   const [active, setActive] = useState('Home');
   const [mobileMenu, setMobileMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
@@ -113,16 +114,23 @@ export default function App() {
 
   function playNext() {
     if (!songs.length) return;
+
     const index = songs.findIndex(song => song.id === current?.id);
-    const next = songs[(index + 1) % songs.length];
-    playSong(next);
+    playSong(songs[(index + 1) % songs.length]);
   }
 
   function playPrevious() {
     if (!songs.length) return;
+
     const index = songs.findIndex(song => song.id === current?.id);
-    const previous = songs[(index - 1 + songs.length) % songs.length];
-    playSong(previous);
+    playSong(songs[(index - 1 + songs.length) % songs.length]);
+  }
+
+  function changePage(page) {
+    setActive(page);
+    setSearch('');
+    setSubmittedSearch('');
+    setMobileMenu(false);
   }
 
   const navigation = [
@@ -136,7 +144,7 @@ export default function App() {
   const searchedSongs = songs.filter(song =>
     `${song.title} ${song.artist} ${song.category}`
       .toLowerCase()
-      .includes(search.toLowerCase())
+      .includes(submittedSearch.toLowerCase())
   );
 
   let filtered = searchedSongs;
@@ -185,6 +193,7 @@ export default function App() {
 
   return (
     <div className="app">
+
       <audio
         ref={audioRef}
         src={current?.audio_url || undefined}
@@ -210,11 +219,7 @@ export default function App() {
           <button
             key={item.name}
             className={`nav-item ${active === item.name ? 'active' : ''}`}
-            onClick={() => {
-              setActive(item.name);
-              setSearch('');
-              setMobileMenu(false);
-            }}
+            onClick={() => changePage(item.name)}
           >
             <item.icon size={19} />
             {item.name}
@@ -229,71 +234,98 @@ export default function App() {
       </aside>
 
       <main className="main">
+
         <header className="topbar">
           <button className="menu-btn" onClick={() => setMobileMenu(!mobileMenu)}>
             <Menu />
           </button>
 
-          <div className="search-box">
-            <Search size={19} />
+          <form
+            className="search-box"
+            onSubmit={e => {
+              e.preventDefault();
+              setSubmittedSearch(search.trim());
+              setActive('Home');
+            }}
+          >
+            <button type="submit" aria-label="Search">
+              <Search size={19} />
+            </button>
+
             <input
               placeholder="Search songs, artists, albums..."
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
-          </div>
+
+            {search && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearch('');
+                  setSubmittedSearch('');
+                  setActive('Home');
+                }}
+              >
+                <X size={18} />
+              </button>
+            )}
+          </form>
 
           <button className="admin-link" onClick={() => setShowAdmin(true)}>
             Admin
           </button>
         </header>
 
-        <section className="hero">
-          <div className="hero-content">
-            <span className="hero-tag">YOUR MUSIC DESTINATION</span>
-            <h1>Feel The <span>Music.</span></h1>
-            <p>Discover your favourite songs. Explore new beats. Live the music.</p>
-            <button
-              className="hero-button"
-              onClick={() => document.getElementById('music-section')?.scrollIntoView({ behavior: 'smooth' })}
-            >
-              <Play size={18} fill="currentColor" /> Explore Music
-            </button>
-          </div>
+        {!submittedSearch && (
+          <section className="hero">
+            <div className="hero-content">
+              <span className="hero-tag">YOUR MUSIC DESTINATION</span>
+              <h1>Feel The <span>Music.</span></h1>
+              <p>Discover your favourite songs. Explore new beats. Live the music.</p>
 
-          <div className="hero-art">
-            <div className="vinyl">
-              <div className="vinyl-center"><Music2 /></div>
-            </div>
-            <div className="music-note">♫</div>
-          </div>
-        </section>
-
-        <section className="categories">
-          <div className="section-heading">
-            <div>
-              <span className="eyebrow">EXPLORE YOUR VIBE</span>
-              <h2>Music Categories</h2>
-            </div>
-          </div>
-
-          <div className="category-list">
-            {categories.map(cat => (
               <button
-                key={cat}
-                className={`category-chip ${active === cat ? 'selected' : ''}`}
-                onClick={() => {
-                  setActive(cat);
-                  setSearch('');
-                }}
+                className="hero-button"
+                onClick={() => document.getElementById('music-section')?.scrollIntoView({ behavior: 'smooth' })}
               >
-                {cat}
+                <Play size={18} fill="currentColor" /> Explore Music
               </button>
-            ))}
-          </div>
-        </section>
+            </div>
 
-        {active === 'Albums' && !search && (
+            <div className="hero-art">
+              <div className="vinyl">
+                <div className="vinyl-center"><Music2 /></div>
+              </div>
+              <div className="music-note">♫</div>
+            </div>
+          </section>
+        )}
+
+        {!submittedSearch && (
+          <section className="categories">
+            <div className="section-heading">
+              <div>
+                <span className="eyebrow">EXPLORE YOUR VIBE</span>
+                <h2>Music Categories</h2>
+              </div>
+            </div>
+
+            <div className="category-list">
+              {categories.map(cat => (
+                <button
+                  key={cat}
+                  className={`category-chip ${active === cat ? 'selected' : ''}`}
+                  onClick={() => changePage(cat)}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {active === 'Albums' && !submittedSearch && (
           <section className="music-section">
             <div className="section-heading">
               <div>
@@ -310,12 +342,13 @@ export default function App() {
                   <div
                     className="music-card"
                     key={cat}
-                    onClick={() => setActive(cat)}
+                    onClick={() => changePage(cat)}
                     style={{ cursor: 'pointer' }}
                   >
                     <div className="cover">
                       <Disc3 size={75} strokeWidth={1.1} />
                     </div>
+
                     <div className="card-info">
                       <div>
                         <h3>{cat}</h3>
@@ -330,13 +363,16 @@ export default function App() {
           </section>
         )}
 
-        {!(active === 'Albums' && !search) && (
+        {!(active === 'Albums' && !submittedSearch) && (
           <section className="music-section" id="music-section">
             <div className="section-heading">
               <div>
-                <span className="eyebrow">MADE FOR YOUR MOOD</span>
+                <span className="eyebrow">
+                  {submittedSearch ? 'SEARCH YOUR MUSIC' : 'MADE FOR YOUR MOOD'}
+                </span>
+
                 <h2>
-                  {search
+                  {submittedSearch
                     ? 'Search Results'
                     : active === 'Home'
                       ? 'Latest Songs'
@@ -348,7 +384,9 @@ export default function App() {
             </div>
 
             {loading && (
-              <p className="empty"><LoaderCircle className="spin" /> Loading songs...</p>
+              <p className="empty">
+                <LoaderCircle className="spin" /> Loading songs...
+              </p>
             )}
 
             {!loading && error && (
@@ -372,7 +410,9 @@ export default function App() {
                           : 'linear-gradient(145deg, #7539bd, #171020)'
                       }}
                     >
-                      {!song.cover_url && <Disc3 size={75} strokeWidth={1.1} />}
+                      {!song.cover_url && (
+                        <Disc3 size={75} strokeWidth={1.1} />
+                      )}
 
                       <button className="card-play" onClick={() => playSong(song)}>
                         {playing && current?.id === song.id
@@ -406,11 +446,13 @@ export default function App() {
 
             {!loading && !error && filtered.length === 0 && (
               <p className="empty">
-                {active === 'My Library'
-                  ? 'Abhi koi favourite song nahi hai. ❤️ par click karke songs save karo.'
-                  : songs.length === 0
-                    ? 'No songs uploaded yet. New songs will appear here.'
-                    : 'No music found.'}
+                {submittedSearch
+                  ? `No results found for "${submittedSearch}".`
+                  : active === 'My Library'
+                    ? 'Abhi koi favourite song nahi hai. ❤️ par click karke songs save karo.'
+                    : songs.length === 0
+                      ? 'No songs uploaded yet. New songs will appear here.'
+                      : 'No music found.'}
               </p>
             )}
           </section>
@@ -418,7 +460,7 @@ export default function App() {
 
         {active !== 'Home' && (
           <button
-            onClick={() => setActive('Home')}
+            onClick={() => changePage('Home')}
             style={{
               margin: '10px 0 30px',
               padding: '10px 16px',
@@ -438,15 +480,26 @@ export default function App() {
           <p>Feel The Music • Discover Your Sound</p>
           <small>© 2026 Punjabmusic.in. All rights reserved.</small>
         </footer>
+
       </main>
 
       <div className="player">
         <div className="now-playing">
           <div className="mini-cover">
             {current?.cover_url
-              ? <img src={current.cover_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '8px' }} />
+              ? <img
+                  src={current.cover_url}
+                  alt=""
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    borderRadius: '8px'
+                  }}
+                />
               : <Disc3 />}
           </div>
+
           <div>
             <strong>{current?.title || 'Punjabmusic.in'}</strong>
             <small>{current?.artist || 'Feel The Music'}</small>
@@ -469,7 +522,9 @@ export default function App() {
             }}
             disabled={!songs.length}
           >
-            {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+            {playing
+              ? <Pause fill="currentColor" />
+              : <Play fill="currentColor" />}
           </button>
 
           <button aria-label="Next" onClick={playNext} disabled={!songs.length}>
@@ -482,6 +537,7 @@ export default function App() {
           <Radio size={19} />
         </div>
       </div>
+
     </div>
   );
 }
