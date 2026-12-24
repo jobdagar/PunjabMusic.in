@@ -1,23 +1,19 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Home, TrendingUp, Music2, Disc3, Search,
   Heart, Play, Pause, SkipBack, SkipForward,
-  Headphones, Menu, X, Library, Radio
+  Headphones, Menu, X, Library, Radio,
+  LoaderCircle, RefreshCw
 } from 'lucide-react';
 
 import Admin from './Admin';
-
-const songs = [
-  { title: 'Latest Punjabi Hits', artist: 'Trending Collection', category: 'Punjabi', color: '#7539bd' },
-  { title: 'Haryanvi Beats', artist: 'DJ Collection', category: 'Haryanvi', color: '#b34c36' },
-  { title: 'Rajasthani Folk', artist: 'Desi Collection', category: 'Rajasthani', color: '#b77924' },
-  { title: 'Bollywood Mix', artist: 'Popular Collection', category: 'Bollywood', color: '#3464ae' },
-  { title: 'DJ Party Mix', artist: 'DJ Collection', category: 'DJ', color: '#9d397d' },
-  { title: 'New Music', artist: 'Latest Collection', category: 'New Releases', color: '#287c75' }
-];
+import { supabase } from './lib/supabase';
 
 export default function App() {
+  const [songs, setSongs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(null);
   const [search, setSearch] = useState('');
@@ -25,14 +21,92 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
 
-  const filtered = songs.filter(song =>
-    `${song.title} ${song.artist} ${song.category}`
-      .toLowerCase()
-      .includes(search.toLowerCase())
-  );
+  const audioRef = useRef(null);
+
+  async function loadSongs() {
+    if (!supabase) {
+      setError('Supabase configuration missing.');
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setError('');
+
+    const { data, error } = await supabase
+      .from('songs')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      setError(error.message);
+    } else {
+      setSongs(data || []);
+    }
+
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    loadSongs();
+  }, []);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !current) return;
+
+    if (playing) {
+      audio.play().catch(() => setPlaying(false));
+    } else {
+      audio.pause();
+    }
+  }, [playing, current]);
+
+  const filtered = songs.filter(song => {
+    const matchesSearch =
+      `${song.title} ${song.artist} ${song.category}`
+        .toLowerCase()
+        .includes(search.toLowerCase());
+
+    const matchesCategory =
+      active === 'Home' ||
+      active === 'Trending' ||
+      active === 'New Releases' ||
+      active === 'Albums' ||
+      active === 'My Library' ||
+      song.category === active;
+
+    return matchesSearch && matchesCategory;
+  });
 
   function playSong(song) {
-    setCurrent(song);
+    if (current?.id === song.id) {
+      setPlaying(!playing);
+    } else {
+      setCurrent(song);
+      setPlaying(true);
+    }
+  }
+
+  function playNext() {
+    if (!songs.length) return;
+
+    const index = songs.findIndex(song => song.id === current?.id);
+    const next = songs[(index + 1) % songs.length];
+
+    setCurrent(next);
+    setPlaying(true);
+  }
+
+  function playPrevious() {
+    if (!songs.length) return;
+
+    const index = songs.findIndex(song => song.id === current?.id);
+    const previous = songs[
+      (index - 1 + songs.length) % songs.length
+    ];
+
+    setCurrent(previous);
     setPlaying(true);
   }
 
@@ -71,6 +145,17 @@ export default function App() {
 
   return (
     <div className="app">
+
+      <audio
+        ref={audioRef}
+        src={current?.audio_url || undefined}
+        onEnded={playNext}
+        onError={() => {
+          setPlaying(false);
+          setError('This audio could not be played.');
+        }}
+      />
+
       <aside className={`sidebar ${mobileMenu ? 'show' : ''}`}>
         <div className="logo">
           <div className="logo-icon"><Music2 /></div>
@@ -78,7 +163,10 @@ export default function App() {
             <h2>Punjab<span>music</span></h2>
             <small>FEEL THE MUSIC</small>
           </div>
-          <button className="close-menu" onClick={() => setMobileMenu(false)}>
+          <button
+            className="close-menu"
+            onClick={() => setMobileMenu(false)}
+          >
             <X />
           </button>
         </div>
@@ -91,6 +179,7 @@ export default function App() {
             className={`nav-item ${active === item.name ? 'active' : ''}`}
             onClick={() => {
               setActive(item.name);
+              setSearch('');
               setMobileMenu(false);
             }}
           >
@@ -107,8 +196,12 @@ export default function App() {
       </aside>
 
       <main className="main">
+
         <header className="topbar">
-          <button className="menu-btn" onClick={() => setMobileMenu(!mobileMenu)}>
+          <button
+            className="menu-btn"
+            onClick={() => setMobileMenu(!mobileMenu)}
+          >
             <Menu />
           </button>
 
@@ -133,13 +226,14 @@ export default function App() {
           <div className="hero-content">
             <span className="hero-tag">YOUR MUSIC DESTINATION</span>
             <h1>Feel The <span>Music.</span></h1>
-            <p>Discover your favourite songs. Explore new beats. Live the music.</p>
+            <p>
+              Discover your favourite songs. Explore new beats. Live the music.
+            </p>
             <button
               className="hero-button"
               onClick={() => {
-                document.getElementById('music-section')?.scrollIntoView({
-                  behavior: 'smooth'
-                });
+                document.getElementById('music-section')
+                  ?.scrollIntoView({ behavior: 'smooth' });
               }}
             >
               <Play size={18} fill="currentColor" /> Explore Music
@@ -169,7 +263,7 @@ export default function App() {
                 className={`category-chip ${active === cat ? 'selected' : ''}`}
                 onClick={() => {
                   setActive(cat);
-                  setSearch(cat);
+                  setSearch('');
                 }}
               >
                 {cat}
@@ -183,55 +277,112 @@ export default function App() {
             <div>
               <span className="eyebrow">MADE FOR YOUR MOOD</span>
               <h2>
-                {search ? 'Search Results' : active === 'Home' ? 'Explore Music' : active}
+                {search
+                  ? 'Search Results'
+                  : active === 'Home'
+                    ? 'Latest Songs'
+                    : active}
               </h2>
             </div>
-            <span className="song-count">{filtered.length} Collections</span>
+
+            <span className="song-count">
+              {filtered.length} Songs
+            </span>
           </div>
 
-          <div className="music-grid">
-            {filtered.map(song => (
-              <div className="music-card" key={song.title}>
-                <div
-                  className="cover"
-                  style={{
-                    background: `linear-gradient(145deg, ${song.color}, #171020)`
-                  }}
-                >
-                  <Disc3 size={75} strokeWidth={1.1} />
-                  <button className="card-play" onClick={() => playSong(song)}>
-                    {playing && current?.title === song.title
-                      ? <Pause fill="currentColor" />
-                      : <Play fill="currentColor" />}
-                  </button>
-                </div>
+          {loading && (
+            <p className="empty">
+              <LoaderCircle className="spin" /> Loading songs...
+            </p>
+          )}
 
-                <div className="card-info">
-                  <div>
-                    <h3>{song.title}</h3>
-                    <p>{song.artist}</p>
+          {!loading && error && (
+            <div className="empty">
+              <p>{error}</p>
+              <button onClick={loadSongs}>
+                <RefreshCw size={16} /> Try Again
+              </button>
+            </div>
+          )}
+
+          {!loading && !error && (
+            <div className="music-grid">
+              {filtered.map(song => (
+                <div className="music-card" key={song.id}>
+                  <div
+                    className="cover"
+                    style={{
+                      background: song.cover_url
+                        ? `linear-gradient(#0002,#0008), url("${song.cover_url}") center/cover`
+                        : 'linear-gradient(145deg, #7539bd, #171020)'
+                    }}
+                  >
+                    {!song.cover_url && (
+                      <Disc3 size={75} strokeWidth={1.1} />
+                    )}
+
+                    <button
+                      className="card-play"
+                      onClick={() => playSong(song)}
+                    >
+                      {playing && current?.id === song.id
+                        ? <Pause fill="currentColor" />
+                        : <Play fill="currentColor" />}
+                    </button>
                   </div>
-                  <button className="heart-btn" aria-label="Like">
-                    <Heart size={19} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
 
-          {filtered.length === 0 && <p className="empty">No music found.</p>}
+                  <div className="card-info">
+                    <div>
+                      <h3>{song.title}</h3>
+                      <p>{song.artist} • {song.category}</p>
+                    </div>
+                    <button
+                      className="heart-btn"
+                      aria-label="Like"
+                    >
+                      <Heart size={19} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!loading && !error && filtered.length === 0 && (
+            <p className="empty">
+              {songs.length === 0
+                ? 'No songs uploaded yet. New songs will appear here.'
+                : 'No music found.'}
+            </p>
+          )}
         </section>
 
         <footer>
-          <div className="footer-logo">Punjab<span>music</span>.in</div>
+          <div className="footer-logo">
+            Punjab<span>music</span>.in
+          </div>
           <p>Feel The Music • Discover Your Sound</p>
           <small>© 2026 Punjabmusic.in. All rights reserved.</small>
         </footer>
+
       </main>
 
       <div className="player">
         <div className="now-playing">
-          <div className="mini-cover"><Disc3 /></div>
+          <div className="mini-cover">
+            {current?.cover_url
+              ? <img
+                  src={current.cover_url}
+                  alt=""
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    borderRadius: '8px'
+                  }}
+                />
+              : <Disc3 />}
+          </div>
           <div>
             <strong>{current?.title || 'Punjabmusic.in'}</strong>
             <small>{current?.artist || 'Feel The Music'}</small>
@@ -239,11 +390,37 @@ export default function App() {
         </div>
 
         <div className="player-controls">
-          <button aria-label="Previous"><SkipBack /></button>
-          <button className="main-play" onClick={() => setPlaying(!playing)}>
-            {playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+          <button
+            aria-label="Previous"
+            onClick={playPrevious}
+            disabled={!songs.length}
+          >
+            <SkipBack />
           </button>
-          <button aria-label="Next"><SkipForward /></button>
+
+          <button
+            className="main-play"
+            onClick={() => {
+              if (!current && songs.length) {
+                playSong(songs[0]);
+              } else {
+                setPlaying(!playing);
+              }
+            }}
+            disabled={!songs.length}
+          >
+            {playing
+              ? <Pause fill="currentColor" />
+              : <Play fill="currentColor" />}
+          </button>
+
+          <button
+            aria-label="Next"
+            onClick={playNext}
+            disabled={!songs.length}
+          >
+            <SkipForward />
+          </button>
         </div>
 
         <div className="player-status">
@@ -251,6 +428,7 @@ export default function App() {
           <Radio size={19} />
         </div>
       </div>
+
     </div>
   );
 }
