@@ -6,6 +6,8 @@ import {
   Headphones, Menu, X, Library, Radio
 } from 'lucide-react';
 
+import Admin from './Admin';
+
 const songs = [
   { title: 'Latest Punjabi Hits', artist: 'Trending Collection', category: 'Punjabi', color: '#7539bd' },
   { title: 'Haryanvi Beats', artist: 'DJ Collection', category: 'Haryanvi', color: '#b34c36' },
@@ -21,10 +23,12 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [active, setActive] = useState('Home');
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
 
   const filtered = songs.filter(song =>
     `${song.title} ${song.artist} ${song.category}`
-      .toLowerCase().includes(search.toLowerCase())
+      .toLowerCase()
+      .includes(search.toLowerCase())
   );
 
   function playSong(song) {
@@ -39,6 +43,31 @@ export default function App() {
     { name: 'Albums', icon: Disc3 },
     { name: 'My Library', icon: Library }
   ];
+
+  if (showAdmin) {
+    return (
+      <div>
+        <button
+          onClick={() => setShowAdmin(false)}
+          style={{
+            position: 'fixed',
+            top: '15px',
+            left: '15px',
+            zIndex: 99999,
+            padding: '10px 16px',
+            background: '#7539bd',
+            color: 'white',
+            border: 'none',
+            borderRadius: '8px',
+            cursor: 'pointer'
+          }}
+        >
+          ← Back to Home
+        </button>
+        <Admin />
+      </div>
+    );
+  }
 
   return (
     <div className="app">
@@ -92,7 +121,12 @@ export default function App() {
             />
           </div>
 
-          <a className="admin-link" href="#admin">Admin</a>
+          <button
+            className="admin-link"
+            onClick={() => setShowAdmin(true)}
+          >
+            Admin
+          </button>
         </header>
 
         <section className="hero">
@@ -100,14 +134,22 @@ export default function App() {
             <span className="hero-tag">YOUR MUSIC DESTINATION</span>
             <h1>Feel The <span>Music.</span></h1>
             <p>Discover your favourite songs. Explore new beats. Live the music.</p>
-            <button className="hero-button" onClick={() => {
-              document.getElementById('music-section')?.scrollIntoView({ behavior: 'smooth' });
-            }}>
+            <button
+              className="hero-button"
+              onClick={() => {
+                document.getElementById('music-section')?.scrollIntoView({
+                  behavior: 'smooth'
+                });
+              }}
+            >
               <Play size={18} fill="currentColor" /> Explore Music
             </button>
           </div>
+
           <div className="hero-art">
-            <div className="vinyl"><div className="vinyl-center"><Music2 /></div></div>
+            <div className="vinyl">
+              <div className="vinyl-center"><Music2 /></div>
+            </div>
             <div className="music-note">♫</div>
           </div>
         </section>
@@ -121,13 +163,13 @@ export default function App() {
           </div>
 
           <div className="category-list">
-            {['Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'].map((cat, i) => (
+            {['Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'].map(cat => (
               <button
                 key={cat}
                 className={`category-chip ${active === cat ? 'selected' : ''}`}
                 onClick={() => {
                   setActive(cat);
-                  setSearch(cat === 'DJ' ? 'DJ' : cat);
+                  setSearch(cat);
                 }}
               >
                 {cat}
@@ -140,15 +182,22 @@ export default function App() {
           <div className="section-heading">
             <div>
               <span className="eyebrow">MADE FOR YOUR MOOD</span>
-              <h2>{search ? 'Search Results' : active === 'Home' ? 'Explore Music' : active}</h2>
+              <h2>
+                {search ? 'Search Results' : active === 'Home' ? 'Explore Music' : active}
+              </h2>
             </div>
             <span className="song-count">{filtered.length} Collections</span>
           </div>
 
           <div className="music-grid">
-            {filtered.map((song, i) => (
+            {filtered.map(song => (
               <div className="music-card" key={song.title}>
-                <div className="cover" style={{ background: `linear-gradient(145deg, ${song.color}, #171020)` }}>
+                <div
+                  className="cover"
+                  style={{
+                    background: `linear-gradient(145deg, ${song.color}, #171020)`
+                  }}
+                >
                   <Disc3 size={75} strokeWidth={1.1} />
                   <button className="card-play" onClick={() => playSong(song)}>
                     {playing && current?.title === song.title
@@ -156,12 +205,15 @@ export default function App() {
                       : <Play fill="currentColor" />}
                   </button>
                 </div>
+
                 <div className="card-info">
                   <div>
                     <h3>{song.title}</h3>
                     <p>{song.artist}</p>
                   </div>
-                  <button className="heart-btn" aria-label="Like"><Heart size={19} /></button>
+                  <button className="heart-btn" aria-label="Like">
+                    <Heart size={19} />
+                  </button>
                 </div>
               </div>
             ))}
