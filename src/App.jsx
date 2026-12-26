@@ -1,3 +1,4 @@
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 import Admin from './Admin';
@@ -24,10 +25,12 @@ const readStorage = (key, fallback) => {
 function getVisitorId() {
   try {
     let id = localStorage.getItem(VISITOR_KEY);
+
     if (!id) {
       id = crypto.randomUUID();
       localStorage.setItem(VISITOR_KEY, id);
     }
+
     return id;
   } catch {
     return crypto.randomUUID();
@@ -46,8 +49,24 @@ function slugify(value) {
     .replace(/^-+|-+$/g, '');
 }
 
-function getSongSlug(song) {
-  return slugify(song?.title) || `song-${String(song?.id || '').slice(0, 8)}`;
+function getSongSlug(song, allSongs = []) {
+  const base =
+    slugify(song?.title) ||
+    `song-${String(song?.id || '').slice(0, 8)}`;
+
+  const duplicates = allSongs.filter((item) => {
+    const itemBase =
+      slugify(item?.title) ||
+      `song-${String(item?.id || '').slice(0, 8)}`;
+
+    return itemBase === base;
+  });
+
+  if (duplicates.length > 1) {
+    return `${base}-${String(song?.id || '').slice(0, 8)}`;
+  }
+
+  return base;
 }
 
 function restoreGitHubPagesRoute() {
@@ -142,7 +161,7 @@ export default function App() {
         const found = songs.find((song) =>
           legacyId
             ? song.id === legacyId
-            : getSongSlug(song) === slug
+            : getSongSlug(song, songs) === slug
         );
 
         if (found) {
@@ -150,7 +169,7 @@ export default function App() {
             window.history.replaceState(
               {},
               '',
-              `${SITE_BASE}song/${getSongSlug(found)}`
+              `${SITE_BASE}song/${getSongSlug(found, songs)}`
             );
           }
 
@@ -356,7 +375,7 @@ export default function App() {
     if (!song) return;
 
     const cleanUrl =
-      `${SITE_BASE}song/${encodeURIComponent(getSongSlug(song))}`;
+      `${SITE_BASE}song/${encodeURIComponent(getSongSlug(song, songs))}`;
 
     window.history.pushState({}, '', cleanUrl);
 
@@ -378,34 +397,36 @@ export default function App() {
     setShareMessage('');
   }
 
-  // Share clean song URL
-  async function shareSong(song) {
+  // WhatsApp share with song information
+  function shareSong(song) {
     if (!song) return;
 
+    const slug = getSongSlug(song, songs);
+
     const shareUrl =
-      `${window.location.origin}${SITE_BASE}song/${encodeURIComponent(getSongSlug(song))}`;
+      `${window.location.origin}${SITE_BASE}song/${encodeURIComponent(slug)}`;
 
-    const shareData = {
-      title: `${song.title} - PunjabMusic.in`,
-      text: `Listen to ${song.title} by ${song.artist || 'Unknown Artist'} on PunjabMusic.in`,
-      url: shareUrl
-    };
+    const message = [
+      `🎵 ${song.title || 'Untitled Song'}`,
+      `🎤 Artist: ${song.artist || 'Unknown Artist'}`,
+      '',
+      '🎧 Listen now on PunjabMusic.in',
+      shareUrl
+    ].join('\n');
 
-    try {
-      if (navigator.share) {
-        await navigator.share(shareData);
-        setShareMessage('Share menu opened.');
-      } else if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-        setShareMessage('Song link copied!');
-      } else {
-        window.prompt('Copy this song link:', shareUrl);
-        setShareMessage('Copy the song link to share it.');
-      }
-    } catch (error) {
-      if (error.name !== 'AbortError') {
-        setShareMessage('Could not share the link. Please try again.');
-      }
+    const whatsappUrl =
+      `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+    const openedWindow = window.open(
+      whatsappUrl,
+      '_blank',
+      'noopener,noreferrer'
+    );
+
+    if (openedWindow) {
+      setShareMessage('WhatsApp opened. Send the message to share this song.');
+    } else {
+      setShareMessage('WhatsApp could not open. Please allow pop-ups and try again.');
     }
   }
 
@@ -913,7 +934,7 @@ export default function App() {
                       onClick={() => shareSong(detailSong)}
                     >
                       <Share2 size={18} />
-                      Share Song
+                      Share on WhatsApp
                     </button>
 
                     {detailSong.allow_download === true && (
@@ -943,7 +964,7 @@ export default function App() {
                   )}
 
                   <p className="song-share-url">
-                    Song link: {`${window.location.origin}${SITE_BASE}song/${getSongSlug(detailSong)}`}
+                    Song link: {`${window.location.origin}${SITE_BASE}song/${getSongSlug(detailSong, songs)}`}
                   </p>
                 </div>
               </div>
