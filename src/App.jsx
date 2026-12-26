@@ -1,16 +1,16 @@
-
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 import Admin from './Admin';
 import {
   Music2, Search, Home, TrendingUp, Disc3, Library, Clock3,
   Users, Play, Pause, Heart, SkipBack, SkipForward, Volume2,
-  VolumeX, ArrowLeft, Headphones, Shield, CalendarDays
+  VolumeX, ArrowLeft, Headphones, Shield, CalendarDays, Trophy,
+  Eye, RefreshCw
 } from 'lucide-react';
 
 const RECENT_KEY = 'punjabmusic_recent';
 const FAV_KEY = 'punjabmusic_favourites';
-const PLAYS_KEY = 'punjabmusic_plays';
+const VISITOR_KEY = 'punjabmusic_visitor_id';
 
 const readStorage = (key, fallback) => {
   try {
@@ -21,6 +21,19 @@ const readStorage = (key, fallback) => {
   }
 };
 
+function getVisitorId() {
+  try {
+    let id = localStorage.getItem(VISITOR_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(VISITOR_KEY, id);
+    }
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
+
 const formatTime = (seconds) => {
   if (!Number.isFinite(seconds)) return '0:00';
   const min = Math.floor(seconds / 60);
@@ -28,10 +41,14 @@ const formatTime = (seconds) => {
   return `${min}:${sec}`;
 };
 
+const formatNumber = (value) =>
+  new Intl.NumberFormat('en-IN').format(Number(value || 0));
+
 const categories = ['All', 'Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'];
 
 export default function App() {
   const [songs, setSongs] = useState([]);
+  const [likeCounts, setLikeCounts] = useState({});
   const [loading, setLoading] = useState(true);
   const [page, setPage] = useState('Home');
   const [searchText, setSearchText] = useState('');
@@ -41,10 +58,9 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
   const [detailSong, setDetailSong] = useState(null);
-
   const [recentIds, setRecentIds] = useState(() => readStorage(RECENT_KEY, []));
   const [favourites, setFavourites] = useState(() => readStorage(FAV_KEY, []));
-  const [playCounts, setPlayCounts] = useState(() => readStorage(PLAYS_KEY, {}));
+  const [visitorId] = useState(getVisitorId);
 
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -52,6 +68,7 @@ export default function App() {
   const [muted, setMuted] = useState(false);
 
   const audioRef = useRef(null);
+  const lastCountedSongRef = useRef(null);
 
   useEffect(() => {
     loadSongs();
@@ -64,10 +81,6 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(FAV_KEY, JSON.stringify(favourites));
   }, [favourites]);
-
-  useEffect(() => {
-    localStorage.setItem(PLAYS_KEY, JSON.stringify(playCounts));
-  }, [playCounts]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -91,16 +104,17 @@ export default function App() {
 
   async function loadSongs() {
     setLoading(true);
+
     if (!supabase) {
       setSongs([]);
       setLoading(false);
       return;
     }
 
-    const { data, error } = await supabase
-      .from('songs')
-      .select('*')
-      .order('created_at', { ascending: false });
+    const [{ data, error }, likesResult] = await Promise.all([
+      supabase.from('songs').select('*').order('created_at', { ascending: false }),
+      supabase.rpc('get_song_like_counts')
+    ]);
 
     if (error) {
       console.error('Songs load error:', error.message);
@@ -108,12 +122,76 @@ export default function App() {
     } else {
       setSongs(data || []);
     }
+
+    if (likesResult.error) {
+      console.error('Likes load error:', likesResult.error.message);
+    } else {
+      const counts = {};
+      (likesResult.data || []).forEach((item) => {
+        counts[item.song_id] = Number(item.like_count || 0);
+      });
+      setLikeCounts(counts);
+    }
+
     setLoading(false);
+  }
+
+  async function recordPlay(songId) {
+    if (!supabase || lastCountedSongRef.current === songId) return;
+
+    lastCountedSongRef.current = songId;
+
+    const { data, error } = await supabase.rpc('record_song_play', {
+      p_song_id: songId
+    });
+
+    if (error) {
+      console.error('Play count error:', error.message);
+      return;
+    }
+
+    setSongs((old) =>
+      old.map((song) =>
+        song.id === songId ? { ...song, play_count: Number(data || 0) } : song
+      )
+    );
+  }
+
+  async function toggleFavourite(song) {
+    if (!supabase) return;
+
+    const { data, error } = await supabase.rpc('toggle_song_like', {
+      p_song_id: song.id,
+      p_visitor_id: visitorId
+    });
+
+    if (error) {
+      console.error('Like error:', error.message);
+      alert('Like update nahi ho paya. Dobara try karein.');
+      return;
+    }
+
+    const isLiked = Boolean(data);
+
+    setFavourites((old) => {
+      const next = isLiked
+        ? [...old.filter((id) => id !== song.id), song.id]
+        : old.filter((id) => id !== song.id);
+
+      localStorage.setItem(FAV_KEY, JSON.stringify(next));
+      return next;
+    });
+
+    setLikeCounts((old) => ({
+      ...old,
+      [song.id]: Math.max(0, (old[song.id] || 0) + (isLiked ? 1 : -1))
+    }));
   }
 
   function playSong(song) {
     if (!song?.audio_url) return;
 
+    lastCountedSongRef.current = null;
     setCurrentSong(song);
     setPlaying(true);
     setCurrentTime(0);
@@ -122,11 +200,6 @@ export default function App() {
       song.id,
       ...old.filter((id) => id !== song.id)
     ].slice(0, 30));
-
-    setPlayCounts((old) => ({
-      ...old,
-      [song.id]: (old[song.id] || 0) + 1
-    }));
   }
 
   function playNext() {
@@ -141,14 +214,6 @@ export default function App() {
     const index = songs.findIndex((song) => song.id === currentSong?.id);
     const previous = songs[(index - 1 + songs.length) % songs.length];
     playSong(previous);
-  }
-
-  function toggleFavourite(song) {
-    setFavourites((old) =>
-      old.includes(song.id)
-        ? old.filter((id) => id !== song.id)
-        : [song.id, ...old]
-    );
   }
 
   function searchSongs(event) {
@@ -190,11 +255,11 @@ export default function App() {
   }, [songs, activeCategory, activeSearch]);
 
   const trendingSongs = useMemo(
-    () => [...songs].sort(
-      (a, b) => (playCounts[b.id] || 0) - (playCounts[a.id] || 0)
-    ),
-    [songs, playCounts]
+    () => [...songs].sort((a, b) => Number(b.play_count || 0) - Number(a.play_count || 0)),
+    [songs]
   );
+
+  const topCharts = trendingSongs.slice(0, 10);
 
   const recentSongs = useMemo(
     () => recentIds.map((id) => songs.find((song) => song.id === id)).filter(Boolean),
@@ -212,17 +277,18 @@ export default function App() {
       const name = (song.artist || 'Unknown Artist').trim();
       if (!artists[name]) artists[name] = { name, count: 0, plays: 0 };
       artists[name].count += 1;
-      artists[name].plays += playCounts[song.id] || 0;
+      artists[name].plays += Number(song.play_count || 0);
     });
-    return Object.values(artists).sort(
-      (a, b) => b.plays - a.plays || b.count - a.count
-    ).slice(0, 8);
-  }, [songs, playCounts]);
+
+    return Object.values(artists)
+      .sort((a, b) => b.plays - a.plays || b.count - a.count)
+      .slice(0, 8);
+  }, [songs]);
 
   const newSongs = songs.slice(0, 12);
   const albums = categories.filter((category) => category !== 'All');
 
-  function renderSongCard(song) {
+  function renderSongCard(song, index = 0) {
     const liked = favourites.includes(song.id);
 
     return (
@@ -240,23 +306,34 @@ export default function App() {
           <div className="cover-fallback">
             <Music2 size={38} />
           </div>
+
           <button className="cover-play" onClick={() => playSong(song)} aria-label="Play song">
             <Play size={21} fill="currentColor" />
           </button>
+
           <button
             className={`like-button ${liked ? 'liked' : ''}`}
             onClick={() => toggleFavourite(song)}
-            aria-label="Add to favourites"
+            aria-label="Like song"
           >
             <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
           </button>
+
+          {page === 'Top Charts' && (
+            <span className="chart-rank">#{index + 1}</span>
+          )}
         </div>
+
         <div className="song-card-info">
           <button className="song-title-button" onClick={() => openDetails(song)}>
             {song.title || 'Untitled Song'}
           </button>
           <p>{song.artist || 'Unknown Artist'}</p>
           <span className="song-category">{song.category || 'Music'}</span>
+          <div className="song-metrics">
+            <span><Play size={12} /> {formatNumber(song.play_count)}</span>
+            <span><Heart size={12} /> {formatNumber(likeCounts[song.id])}</span>
+          </div>
         </div>
       </article>
     );
@@ -275,7 +352,7 @@ export default function App() {
           <span className="song-count">{list.length} songs</span>
         </div>
         <div className="music-grid">
-          {list.slice(0, 8).map(renderSongCard)}
+          {list.slice(0, 8).map((song, index) => renderSongCard(song, index))}
         </div>
       </section>
     );
@@ -295,6 +372,14 @@ export default function App() {
     );
   }
 
+  const pageSongs =
+    page === 'Trending' ? trendingSongs :
+    page === 'Top Charts' ? topCharts :
+    page === 'New Releases' ? newSongs :
+    page === 'My Library' ? favouriteSongs :
+    page === 'Recently Played' ? recentSongs :
+    filteredSongs;
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -311,6 +396,7 @@ export default function App() {
           {[
             { name: 'Home', icon: <Home size={19} /> },
             { name: 'Trending', icon: <TrendingUp size={19} /> },
+            { name: 'Top Charts', icon: <Trophy size={19} /> },
             { name: 'New Releases', icon: <Disc3 size={19} /> },
             { name: 'Albums', icon: <Music2 size={19} /> },
             { name: 'My Library', icon: <Library size={19} /> },
@@ -394,32 +480,33 @@ export default function App() {
                       setActiveCategory(category);
                       setPage('Albums');
                     }}>
-                      <Music2 size={16} /> {category}
+                      {category}
                     </button>
                   ))}
                 </div>
               </section>
 
-              {renderSongSection('Recently Played', 'PICK UP WHERE YOU LEFT OFF', recentSongs, <Clock3 size={18} />)}
-              {renderSongSection('Trending Now', 'YOUR LOCAL LISTENING TRENDS', trendingSongs, <TrendingUp size={18} />)}
-              {renderSongSection('New Releases', 'FRESH FROM THE LIBRARY', newSongs, <Disc3 size={18} />)}
+              {renderSongSection('Trending Songs', 'MOST PLAYED GLOBALLY', trendingSongs, <TrendingUp size={18} />)}
+              {renderSongSection('Top 10 Charts', 'TOP SONGS RIGHT NOW', topCharts, <Trophy size={18} />)}
+              {renderSongSection('New Releases', 'FRESH MUSIC', newSongs, <Disc3 size={18} />)}
 
               {popularArtists.length > 0 && (
                 <section className="music-section">
                   <div className="section-heading">
-                    <div><span className="section-eyebrow">MUSIC MAKERS</span><h2><Users size={18} /> Popular Artists</h2></div>
-                    <button className="view-all" onClick={() => setPage('Artists')}>View all</button>
+                    <div><span className="section-eyebrow">FAN FAVOURITES</span><h2><Users size={18} /> Popular Artists</h2></div>
                   </div>
                   <div className="artist-grid">
-                    {popularArtists.slice(0, 6).map((artist) => (
+                    {popularArtists.map((artist) => (
                       <button className="artist-card" key={artist.name} onClick={() => {
                         setSearchText(artist.name);
                         setActiveSearch(artist.name);
                         setPage('Search');
                       }}>
                         <span className="artist-avatar"><Music2 size={25} /></span>
-                        <strong>{artist.name}</strong>
-                        <small>{artist.count} {artist.count === 1 ? 'song' : 'songs'}</small>
+                        <span>
+                          <strong>{artist.name}</strong>
+                          <small>{artist.count} songs · {formatNumber(artist.plays)} plays</small>
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -446,6 +533,8 @@ export default function App() {
                     {detailSong.created_at && (
                       <span><CalendarDays size={15} /> {new Date(detailSong.created_at).toLocaleDateString()}</span>
                     )}
+                    <span><Play size={15} /> {formatNumber(detailSong.play_count)} plays</span>
+                    <span><Heart size={15} /> {formatNumber(likeCounts[detailSong.id])} likes</span>
                   </div>
                   <div className="details-actions">
                     <button className="hero-cta" onClick={() => playSong(detailSong)}>
@@ -456,7 +545,7 @@ export default function App() {
                       onClick={() => toggleFavourite(detailSong)}
                     >
                       <Heart size={18} fill={favourites.includes(detailSong.id) ? 'currentColor' : 'none'} />
-                      {favourites.includes(detailSong.id) ? 'Saved' : 'Add to Library'}
+                      {favourites.includes(detailSong.id) ? 'Liked' : 'Like Song'}
                     </button>
                   </div>
                 </div>
@@ -473,6 +562,7 @@ export default function App() {
                 <p>
                   {page === 'Search' ? `Results for "${activeSearch}"` :
                     page === 'Recently Played' ? 'Your recently played songs.' :
+                    page === 'Top Charts' ? 'The ten most played songs across the platform.' :
                     page === 'Artists' ? 'Discover the artists behind the music.' :
                     'Explore your music collection.'}
                 </p>
@@ -501,33 +591,26 @@ export default function App() {
                       setPage('Search');
                     }}>
                       <span className="artist-avatar"><Music2 size={25} /></span>
-                      <strong>{artist.name}</strong>
-                      <small>{artist.count} songs</small>
+                      <span>
+                        <strong>{artist.name}</strong>
+                        <small>{artist.count} songs · {formatNumber(artist.plays)} plays</small>
+                      </span>
                     </button>
                   ))}
                 </div>
               ) : (
                 <div className="music-grid listing-grid">
-                  {(page === 'Trending' ? trendingSongs :
-                    page === 'New Releases' ? newSongs :
-                    page === 'My Library' ? favouriteSongs :
-                    page === 'Recently Played' ? recentSongs :
-                    filteredSongs).map(renderSongCard)}
+                  {pageSongs.map((song, index) => renderSongCard(song, index))}
                 </div>
               )}
 
-              {!loading && page !== 'Artists' &&
-                (page === 'Trending' ? trendingSongs :
-                  page === 'New Releases' ? newSongs :
-                  page === 'My Library' ? favouriteSongs :
-                  page === 'Recently Played' ? recentSongs :
-                  filteredSongs).length === 0 && (
-                    <div className="empty-state">
-                      <Music2 size={38} />
-                      <h3>No songs found</h3>
-                      <p>Try another search or check back after songs are uploaded.</p>
-                    </div>
-                  )}
+              {!loading && page !== 'Artists' && pageSongs.length === 0 && (
+                <div className="empty-state">
+                  <Music2 size={38} />
+                  <h3>No songs found</h3>
+                  <p>Try another search or check back after songs are uploaded.</p>
+                </div>
+              )}
             </section>
           )}
 
@@ -556,7 +639,7 @@ export default function App() {
             <button
               className={`player-heart ${favourites.includes(currentSong.id) ? 'liked' : ''}`}
               onClick={() => toggleFavourite(currentSong)}
-              aria-label="Favourite"
+              aria-label="Like song"
             >
               <Heart size={18} fill={favourites.includes(currentSong.id) ? 'currentColor' : 'none'} />
             </button>
@@ -608,6 +691,7 @@ export default function App() {
 
       <audio
         ref={audioRef}
+        onPlay={() => currentSong && recordPlay(currentSong.id)}
         onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime || 0)}
         onLoadedMetadata={() => setDuration(audioRef.current?.duration || 0)}
         onEnded={playNext}
