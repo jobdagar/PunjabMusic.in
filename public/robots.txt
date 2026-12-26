@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://jobdagar.github.io/PunjabMusic.in/sitemap.xml
