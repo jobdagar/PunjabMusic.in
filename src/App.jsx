@@ -1,88 +1,101 @@
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { supabase } from './lib/supabase';
+import Admin from './Admin';
 import {
-  Home, TrendingUp, Music2, Disc3, Search,
-  Heart, Play, Pause, SkipBack, SkipForward,
-  Headphones, Menu, X, Library, Radio,
-  LoaderCircle, RefreshCw, ArrowLeft,
-  Volume2, Volume1, VolumeX
+  Music2, Search, Home, TrendingUp, Disc3, Library, Clock3,
+  Users, Play, Pause, Heart, SkipBack, SkipForward, Volume2,
+  VolumeX, ArrowLeft, Headphones, Shield, CalendarDays
 } from 'lucide-react';
 
-import Admin from './Admin';
-import { supabase } from './lib/supabase';
+const RECENT_KEY = 'punjabmusic_recent';
+const FAV_KEY = 'punjabmusic_favourites';
+const PLAYS_KEY = 'punjabmusic_plays';
 
-const categories = ['Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'];
+const readStorage = (key, fallback) => {
+  try {
+    const value = localStorage.getItem(key);
+    return value ? JSON.parse(value) : fallback;
+  } catch {
+    return fallback;
+  }
+};
 
-function formatTime(seconds) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+const formatTime = (seconds) => {
+  if (!Number.isFinite(seconds)) return '0:00';
+  const min = Math.floor(seconds / 60);
+  const sec = Math.floor(seconds % 60).toString().padStart(2, '0');
+  return `${min}:${sec}`;
+};
 
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-
-  return `${mins}:${String(secs).padStart(2, '0')}`;
-}
+const categories = ['All', 'Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'];
 
 export default function App() {
   const [songs, setSongs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [page, setPage] = useState('Home');
+  const [searchText, setSearchText] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
+  const [activeCategory, setActiveCategory] = useState('All');
+  const [currentSong, setCurrentSong] = useState(null);
   const [playing, setPlaying] = useState(false);
-  const [current, setCurrent] = useState(null);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [detailSong, setDetailSong] = useState(null);
 
-  const [search, setSearch] = useState('');
-  const [submittedSearch, setSubmittedSearch] = useState('');
-  const [active, setActive] = useState('Home');
-  const [mobileMenu, setMobileMenu] = useState(false);
-  const [showAdmin, setShowAdmin] = useState(false);
+  const [recentIds, setRecentIds] = useState(() => readStorage(RECENT_KEY, []));
+  const [favourites, setFavourites] = useState(() => readStorage(FAV_KEY, []));
+  const [playCounts, setPlayCounts] = useState(() => readStorage(PLAYS_KEY, {}));
 
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [volume, setVolume] = useState(0.8);
   const [muted, setMuted] = useState(false);
 
-  const [favorites, setFavorites] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('pm_favorites') || '[]');
-    } catch {
-      return [];
-    }
-  });
-
-  const [playCounts, setPlayCounts] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem('pm_play_counts') || '{}');
-    } catch {
-      return {};
-    }
-  });
-
   const audioRef = useRef(null);
 
   useEffect(() => {
-    localStorage.setItem('pm_favorites', JSON.stringify(favorites));
-  }, [favorites]);
+    loadSongs();
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem('pm_play_counts', JSON.stringify(playCounts));
+    localStorage.setItem(RECENT_KEY, JSON.stringify(recentIds));
+  }, [recentIds]);
+
+  useEffect(() => {
+    localStorage.setItem(FAV_KEY, JSON.stringify(favourites));
+  }, [favourites]);
+
+  useEffect(() => {
+    localStorage.setItem(PLAYS_KEY, JSON.stringify(playCounts));
   }, [playCounts]);
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio || !currentSong) return;
 
-    audio.volume = volume;
-    audio.muted = muted;
+    audio.src = currentSong.audio_url;
+    audio.volume = muted ? 0 : volume;
+
+    if (playing) {
+      audio.play().catch(() => setPlaying(false));
+    } else {
+      audio.pause();
+    }
+  }, [currentSong, playing]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = muted ? 0 : volume;
+    }
   }, [volume, muted]);
 
   async function loadSongs() {
+    setLoading(true);
     if (!supabase) {
-      setError('Supabase configuration missing.');
+      setSongs([]);
       setLoading(false);
       return;
     }
-
-    setLoading(true);
-    setError('');
 
     const { data, error } = await supabase
       .from('songs')
@@ -90,630 +103,516 @@ export default function App() {
       .order('created_at', { ascending: false });
 
     if (error) {
-      setError(error.message);
+      console.error('Songs load error:', error.message);
+      setSongs([]);
     } else {
       setSongs(data || []);
     }
-
     setLoading(false);
   }
 
-  useEffect(() => {
-    loadSongs();
-  }, []);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !current) return;
-
-    if (playing) {
-      audio.play().catch(() => setPlaying(false));
-    } else {
-      audio.pause();
-    }
-  }, [playing, current]);
-
   function playSong(song) {
-    if (current?.id === song.id) {
-      setPlaying(prev => !prev);
-      return;
-    }
+    if (!song?.audio_url) return;
 
-    setCurrent(song);
-    setCurrentTime(0);
-    setDuration(0);
+    setCurrentSong(song);
     setPlaying(true);
+    setCurrentTime(0);
 
-    setPlayCounts(prev => ({
-      ...prev,
-      [song.id]: (prev[song.id] || 0) + 1
+    setRecentIds((old) => [
+      song.id,
+      ...old.filter((id) => id !== song.id)
+    ].slice(0, 30));
+
+    setPlayCounts((old) => ({
+      ...old,
+      [song.id]: (old[song.id] || 0) + 1
     }));
-  }
-
-  function toggleFavorite(song) {
-    setFavorites(prev =>
-      prev.includes(song.id)
-        ? prev.filter(id => id !== song.id)
-        : [...prev, song.id]
-    );
   }
 
   function playNext() {
     if (!songs.length) return;
-
-    const index = songs.findIndex(song => song.id === current?.id);
-    const next = songs[(index + 1) % songs.length];
-
-    setCurrent(next);
-    setCurrentTime(0);
-    setDuration(0);
-    setPlaying(true);
-
-    setPlayCounts(prev => ({
-      ...prev,
-      [next.id]: (prev[next.id] || 0) + 1
-    }));
+    const index = songs.findIndex((song) => song.id === currentSong?.id);
+    const next = songs[(index + 1 + songs.length) % songs.length];
+    playSong(next);
   }
 
   function playPrevious() {
     if (!songs.length) return;
+    const index = songs.findIndex((song) => song.id === currentSong?.id);
+    const previous = songs[(index - 1 + songs.length) % songs.length];
+    playSong(previous);
+  }
 
-    const audio = audioRef.current;
+  function toggleFavourite(song) {
+    setFavourites((old) =>
+      old.includes(song.id)
+        ? old.filter((id) => id !== song.id)
+        : [song.id, ...old]
+    );
+  }
 
-    if (audio && audio.currentTime > 3) {
-      audio.currentTime = 0;
-      setCurrentTime(0);
-      return;
+  function searchSongs(event) {
+    event?.preventDefault();
+    setActiveSearch(searchText.trim());
+    setPage('Search');
+    setDetailSong(null);
+  }
+
+  function openDetails(song) {
+    setDetailSong(song);
+    setPage('Details');
+  }
+
+  function goBack() {
+    setDetailSong(null);
+    setPage('Home');
+  }
+
+  const filteredSongs = useMemo(() => {
+    let result = [...songs];
+
+    if (activeCategory !== 'All') {
+      result = result.filter(
+        (song) => (song.category || '').toLowerCase() === activeCategory.toLowerCase()
+      );
     }
 
-    const index = songs.findIndex(song => song.id === current?.id);
-    const previous = songs[(index - 1 + songs.length) % songs.length];
+    if (activeSearch) {
+      const query = activeSearch.toLowerCase();
+      result = result.filter((song) =>
+        [song.title, song.artist, song.category]
+          .filter(Boolean)
+          .some((value) => value.toLowerCase().includes(query))
+      );
+    }
 
-    setCurrent(previous);
-    setCurrentTime(0);
-    setDuration(0);
-    setPlaying(true);
+    return result;
+  }, [songs, activeCategory, activeSearch]);
 
-    setPlayCounts(prev => ({
-      ...prev,
-      [previous.id]: (prev[previous.id] || 0) + 1
-    }));
-  }
-
-  function seekSong(value) {
-    const audio = audioRef.current;
-    if (!audio || !Number.isFinite(audio.duration)) return;
-
-    audio.currentTime = Number(value);
-    setCurrentTime(Number(value));
-  }
-
-  function changePage(page) {
-    setActive(page);
-    setSearch('');
-    setSubmittedSearch('');
-    setMobileMenu(false);
-  }
-
-  const navigation = [
-    { name: 'Home', icon: Home },
-    { name: 'Trending', icon: TrendingUp },
-    { name: 'New Releases', icon: Music2 },
-    { name: 'Albums', icon: Disc3 },
-    { name: 'My Library', icon: Library }
-  ];
-
-  const searchedSongs = songs.filter(song =>
-    `${song.title} ${song.artist} ${song.category}`
-      .toLowerCase()
-      .includes(submittedSearch.toLowerCase())
+  const trendingSongs = useMemo(
+    () => [...songs].sort(
+      (a, b) => (playCounts[b.id] || 0) - (playCounts[a.id] || 0)
+    ),
+    [songs, playCounts]
   );
 
-  let filtered = searchedSongs;
+  const recentSongs = useMemo(
+    () => recentIds.map((id) => songs.find((song) => song.id === id)).filter(Boolean),
+    [recentIds, songs]
+  );
 
-  if (active === 'Trending') {
-    filtered = [...searchedSongs].sort(
-      (a, b) => (playCounts[b.id] || 0) - (playCounts[a.id] || 0)
+  const favouriteSongs = useMemo(
+    () => songs.filter((song) => favourites.includes(song.id)),
+    [songs, favourites]
+  );
+
+  const popularArtists = useMemo(() => {
+    const artists = {};
+    songs.forEach((song) => {
+      const name = (song.artist || 'Unknown Artist').trim();
+      if (!artists[name]) artists[name] = { name, count: 0, plays: 0 };
+      artists[name].count += 1;
+      artists[name].plays += playCounts[song.id] || 0;
+    });
+    return Object.values(artists).sort(
+      (a, b) => b.plays - a.plays || b.count - a.count
+    ).slice(0, 8);
+  }, [songs, playCounts]);
+
+  const newSongs = songs.slice(0, 12);
+  const albums = categories.filter((category) => category !== 'All');
+
+  function renderSongCard(song) {
+    const liked = favourites.includes(song.id);
+
+    return (
+      <article className="music-card" key={song.id}>
+        <div className="cover-wrap">
+          <img
+            className="song-cover"
+            src={song.cover_url || ''}
+            alt={`${song.title} cover`}
+            onError={(event) => {
+              event.currentTarget.style.display = 'none';
+              event.currentTarget.nextSibling.style.display = 'flex';
+            }}
+          />
+          <div className="cover-fallback">
+            <Music2 size={38} />
+          </div>
+          <button className="cover-play" onClick={() => playSong(song)} aria-label="Play song">
+            <Play size={21} fill="currentColor" />
+          </button>
+          <button
+            className={`like-button ${liked ? 'liked' : ''}`}
+            onClick={() => toggleFavourite(song)}
+            aria-label="Add to favourites"
+          >
+            <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
+          </button>
+        </div>
+        <div className="song-card-info">
+          <button className="song-title-button" onClick={() => openDetails(song)}>
+            {song.title || 'Untitled Song'}
+          </button>
+          <p>{song.artist || 'Unknown Artist'}</p>
+          <span className="song-category">{song.category || 'Music'}</span>
+        </div>
+      </article>
     );
-  } else if (active === 'New Releases') {
-    filtered = [...searchedSongs].sort(
-      (a, b) => new Date(b.created_at) - new Date(a.created_at)
-    );
-  } else if (active === 'My Library') {
-    filtered = searchedSongs.filter(song => favorites.includes(song.id));
-  } else if (categories.includes(active)) {
-    filtered = searchedSongs.filter(song => song.category === active);
   }
 
-  if (showAdmin) {
+  function renderSongSection(title, subtitle, list, icon = <Music2 size={18} />) {
+    if (!list.length) return null;
+
     return (
-      <div>
-        <button
-          onClick={() => {
-            setShowAdmin(false);
-            loadSongs();
-          }}
-          style={{
-            position: 'fixed',
-            top: '15px',
-            left: '15px',
-            zIndex: 99999,
-            padding: '10px 16px',
-            background: '#7539bd',
-            color: 'white',
-            border: 'none',
-            borderRadius: '8px',
-            cursor: 'pointer'
-          }}
-        >
-          ← Back to Home
+      <section className="music-section">
+        <div className="section-heading">
+          <div>
+            <span className="section-eyebrow">{subtitle}</span>
+            <h2>{icon} {title}</h2>
+          </div>
+          <span className="song-count">{list.length} songs</span>
+        </div>
+        <div className="music-grid">
+          {list.slice(0, 8).map(renderSongCard)}
+        </div>
+      </section>
+    );
+  }
+
+  if (adminOpen) {
+    return (
+      <div className="admin-screen">
+        <button className="admin-back-button" onClick={() => {
+          setAdminOpen(false);
+          loadSongs();
+        }}>
+          <ArrowLeft size={18} /> Back to Website
         </button>
         <Admin />
       </div>
     );
   }
 
-  const progress = duration > 0
-    ? Math.min((currentTime / duration) * 100, 100)
-    : 0;
-
   return (
-    <div className="app">
+    <div className="app-shell">
+      <aside className="sidebar">
+        <button className="brand" onClick={() => {
+          setPage('Home');
+          setDetailSong(null);
+        }}>
+          <span className="brand-icon"><Headphones size={23} /></span>
+          <span>Punjab<span className="brand-highlight">Music</span><small>.in</small></span>
+        </button>
 
-      <audio
-        ref={audioRef}
-        src={current?.audio_url || undefined}
-        preload="metadata"
-        onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)}
-        onLoadedMetadata={e => setDuration(e.currentTarget.duration)}
-        onDurationChange={e => setDuration(e.currentTarget.duration)}
-        onEnded={playNext}
-        onError={() => setPlaying(false)}
-      />
-
-      <aside className={`sidebar ${mobileMenu ? 'show' : ''}`}>
-        <div className="logo">
-          <div className="logo-icon"><Music2 /></div>
-          <div>
-            <h2>Punjab<span>music</span></h2>
-            <small>FEEL THE MUSIC</small>
-          </div>
-          <button className="close-menu" onClick={() => setMobileMenu(false)}>
-            <X />
-          </button>
-        </div>
-
-        <p className="side-label">MENU</p>
-
-        {navigation.map(item => (
-          <button
-            key={item.name}
-            className={`nav-item ${active === item.name ? 'active' : ''}`}
-            onClick={() => changePage(item.name)}
-          >
-            <item.icon size={19} />
-            {item.name}
-          </button>
-        ))}
+        <div className="sidebar-label">MENU</div>
+        <nav className="side-nav">
+          {[
+            { name: 'Home', icon: <Home size={19} /> },
+            { name: 'Trending', icon: <TrendingUp size={19} /> },
+            { name: 'New Releases', icon: <Disc3 size={19} /> },
+            { name: 'Albums', icon: <Music2 size={19} /> },
+            { name: 'My Library', icon: <Library size={19} /> },
+            { name: 'Recently Played', icon: <Clock3 size={19} /> },
+            { name: 'Artists', icon: <Users size={19} /> }
+          ].map((item) => (
+            <button
+              key={item.name}
+              className={`nav-link ${page === item.name ? 'active' : ''}`}
+              onClick={() => {
+                setPage(item.name);
+                setDetailSong(null);
+                setActiveSearch('');
+                setActiveCategory('All');
+              }}
+            >
+              {item.icon}<span>{item.name}</span>
+            </button>
+          ))}
+        </nav>
 
         <div className="sidebar-bottom">
-          <Headphones size={28} />
-          <h3>Feel Every Beat</h3>
-          <p>Your music, your mood, your world.</p>
+          <div className="sidebar-promo">
+            <div className="promo-icon"><Music2 size={20} /></div>
+            <strong>Feel The Music</strong>
+            <p>Your music, your mood.</p>
+          </div>
+          <button className="admin-nav" onClick={() => setAdminOpen(true)}>
+            <Shield size={17} /> Admin Panel
+          </button>
         </div>
       </aside>
 
-      <main className="main">
-
+      <main className="main-content">
         <header className="topbar">
-          <button className="menu-btn" onClick={() => setMobileMenu(!mobileMenu)}>
-            <Menu />
-          </button>
-
-          <form
-            className="search-box"
-            onSubmit={e => {
-              e.preventDefault();
-              setSubmittedSearch(search.trim());
-              setActive('Home');
-            }}
-          >
-            <button type="submit" aria-label="Search">
-              <Search size={19} />
-            </button>
-
+          <div className="mobile-brand">
+            <Headphones size={21} /> Punjab<span>Music</span>
+          </div>
+          <form className="search-form" onSubmit={searchSongs}>
+            <Search size={19} />
             <input
-              placeholder="Search songs, artists, albums..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
+              type="search"
+              placeholder="Search songs, artists, categories..."
+              value={searchText}
+              onChange={(event) => setSearchText(event.target.value)}
             />
-
-            {search && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={() => {
-                  setSearch('');
-                  setSubmittedSearch('');
-                  setActive('Home');
-                }}
-              >
-                <X size={18} />
-              </button>
-            )}
+            <button type="submit">Search</button>
           </form>
-
-          <button className="admin-link" onClick={() => setShowAdmin(true)}>
-            Admin
+          <button className="top-admin" onClick={() => setAdminOpen(true)}>
+            <Shield size={17} /> Admin
           </button>
         </header>
 
-        {!submittedSearch && (
-          <section className="hero">
-            <div className="hero-content">
-              <span className="hero-tag">YOUR MUSIC DESTINATION</span>
-              <h1>Feel The <span>Music.</span></h1>
-              <p>Discover your favourite songs. Explore new beats. Live the music.</p>
+        <div className="page-content">
+          {page === 'Home' && !detailSong && (
+            <>
+              <section className="hero-banner">
+                <div className="hero-copy">
+                  <span className="hero-kicker"><span className="live-dot" /> YOUR MUSIC DESTINATION</span>
+                  <h1>Feel The <span>Music.</span></h1>
+                  <p>Discover Punjabi, Haryanvi, Rajasthani, DJ and Bollywood music — all in one place.</p>
+                  <button onClick={() => setPage('Trending')} className="hero-cta">
+                    <Play size={17} fill="currentColor" /> Explore Music
+                  </button>
+                </div>
+                <div className="hero-visual">
+                  <div className="hero-orbit orbit-one" />
+                  <div className="hero-orbit orbit-two" />
+                  <div className="hero-disc"><div className="disc-center"><Music2 size={34} /></div></div>
+                  <div className="hero-floating-note">♫</div>
+                </div>
+              </section>
 
-              <button
-                className="hero-button"
-                onClick={() => document.getElementById('music-section')?.scrollIntoView({ behavior: 'smooth' })}
-              >
-                <Play size={18} fill="currentColor" /> Explore Music
-              </button>
-            </div>
+              <section className="category-section">
+                <div className="section-heading compact-heading">
+                  <div><span className="section-eyebrow">PICK YOUR VIBE</span><h2>Browse Categories</h2></div>
+                </div>
+                <div className="category-chips">
+                  {albums.map((category) => (
+                    <button key={category} onClick={() => {
+                      setActiveCategory(category);
+                      setPage('Albums');
+                    }}>
+                      <Music2 size={16} /> {category}
+                    </button>
+                  ))}
+                </div>
+              </section>
 
-            <div className="hero-art">
-              <div className="vinyl">
-                <div className="vinyl-center"><Music2 /></div>
-              </div>
-              <div className="music-note">♫</div>
-            </div>
-          </section>
-        )}
+              {renderSongSection('Recently Played', 'PICK UP WHERE YOU LEFT OFF', recentSongs, <Clock3 size={18} />)}
+              {renderSongSection('Trending Now', 'YOUR LOCAL LISTENING TRENDS', trendingSongs, <TrendingUp size={18} />)}
+              {renderSongSection('New Releases', 'FRESH FROM THE LIBRARY', newSongs, <Disc3 size={18} />)}
 
-        {!submittedSearch && (
-          <section className="categories">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">EXPLORE YOUR VIBE</span>
-                <h2>Music Categories</h2>
-              </div>
-            </div>
-
-            <div className="category-list">
-              {categories.map(cat => (
-                <button
-                  key={cat}
-                  className={`category-chip ${active === cat ? 'selected' : ''}`}
-                  onClick={() => changePage(cat)}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
-        {active === 'Albums' && !submittedSearch && (
-          <section className="music-section">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">BROWSE COLLECTIONS</span>
-                <h2>Music Albums</h2>
-              </div>
-            </div>
-
-            <div className="music-grid">
-              {categories.map(cat => {
-                const count = songs.filter(song => song.category === cat).length;
-
-                return (
-                  <div
-                    className="music-card"
-                    key={cat}
-                    onClick={() => changePage(cat)}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    <div className="cover">
-                      <Disc3 size={75} strokeWidth={1.1} />
-                    </div>
-
-                    <div className="card-info">
-                      <div>
-                        <h3>{cat}</h3>
-                        <p>{count} Songs</p>
-                      </div>
-                      <Play size={20} />
-                    </div>
+              {popularArtists.length > 0 && (
+                <section className="music-section">
+                  <div className="section-heading">
+                    <div><span className="section-eyebrow">MUSIC MAKERS</span><h2><Users size={18} /> Popular Artists</h2></div>
+                    <button className="view-all" onClick={() => setPage('Artists')}>View all</button>
                   </div>
-                );
-              })}
-            </div>
-          </section>
-        )}
+                  <div className="artist-grid">
+                    {popularArtists.slice(0, 6).map((artist) => (
+                      <button className="artist-card" key={artist.name} onClick={() => {
+                        setSearchText(artist.name);
+                        setActiveSearch(artist.name);
+                        setPage('Search');
+                      }}>
+                        <span className="artist-avatar"><Music2 size={25} /></span>
+                        <strong>{artist.name}</strong>
+                        <small>{artist.count} {artist.count === 1 ? 'song' : 'songs'}</small>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
+          )}
 
-        {!(active === 'Albums' && !submittedSearch) && (
-          <section className="music-section" id="music-section">
-            <div className="section-heading">
-              <div>
-                <span className="eyebrow">
-                  {submittedSearch ? 'SEARCH YOUR MUSIC' : 'MADE FOR YOUR MOOD'}
-                </span>
-
-                <h2>
-                  {submittedSearch
-                    ? 'Search Results'
-                    : active === 'Home'
-                      ? 'Latest Songs'
-                      : active}
-                </h2>
-              </div>
-
-              <span className="song-count">{filtered.length} Songs</span>
-            </div>
-
-            {loading && (
-              <p className="empty">
-                <LoaderCircle className="spin" /> Loading songs...
-              </p>
-            )}
-
-            {!loading && error && (
-              <div className="empty">
-                <p>{error}</p>
-                <button onClick={loadSongs}>
-                  <RefreshCw size={16} /> Try Again
-                </button>
-              </div>
-            )}
-
-            {!loading && !error && (
-              <div className="music-grid">
-                {filtered.map(song => (
-                  <div className="music-card" key={song.id}>
-                    <div
-                      className="cover"
-                      style={{
-                        background: song.cover_url
-                          ? `linear-gradient(#0002,#0008), url("${song.cover_url}") center/cover`
-                          : 'linear-gradient(145deg, #7539bd, #171020)'
-                      }}
+          {page === 'Details' && detailSong && (
+            <section className="details-page">
+              <button className="back-link" onClick={goBack}><ArrowLeft size={17} /> Back</button>
+              <div className="details-panel">
+                <div className="details-art">
+                  {detailSong.cover_url
+                    ? <img src={detailSong.cover_url} alt={detailSong.title} />
+                    : <div className="details-placeholder"><Music2 size={70} /></div>}
+                </div>
+                <div className="details-info">
+                  <span className="section-eyebrow">SONG DETAILS</span>
+                  <h1>{detailSong.title}</h1>
+                  <h3>{detailSong.artist || 'Unknown Artist'}</h3>
+                  <div className="details-meta">
+                    <span>{detailSong.category || 'Music'}</span>
+                    {detailSong.created_at && (
+                      <span><CalendarDays size={15} /> {new Date(detailSong.created_at).toLocaleDateString()}</span>
+                    )}
+                  </div>
+                  <div className="details-actions">
+                    <button className="hero-cta" onClick={() => playSong(detailSong)}>
+                      <Play size={18} fill="currentColor" /> Play Song
+                    </button>
+                    <button
+                      className={`details-fav ${favourites.includes(detailSong.id) ? 'liked' : ''}`}
+                      onClick={() => toggleFavourite(detailSong)}
                     >
-                      {!song.cover_url && (
-                        <Disc3 size={75} strokeWidth={1.1} />
-                      )}
-
-                      <button className="card-play" onClick={() => playSong(song)}>
-                        {playing && current?.id === song.id
-                          ? <Pause fill="currentColor" />
-                          : <Play fill="currentColor" />}
-                      </button>
-                    </div>
-
-                    <div className="card-info">
-                      <div>
-                        <h3>{song.title}</h3>
-                        <p>{song.artist} • {song.category}</p>
-                      </div>
-
-                      <button
-                        className="heart-btn"
-                        aria-label="Add to favourites"
-                        onClick={() => toggleFavorite(song)}
-                      >
-                        <Heart
-                          size={19}
-                          fill={favorites.includes(song.id) ? '#b85cff' : 'none'}
-                          color={favorites.includes(song.id) ? '#b85cff' : 'currentColor'}
-                        />
-                      </button>
-                    </div>
+                      <Heart size={18} fill={favourites.includes(detailSong.id) ? 'currentColor' : 'none'} />
+                      {favourites.includes(detailSong.id) ? 'Saved' : 'Add to Library'}
+                    </button>
                   </div>
-                ))}
+                </div>
               </div>
-            )}
+              {renderSongSection('More Music', 'KEEP LISTENING', songs.filter((song) => song.id !== detailSong.id).slice(0, 4))}
+            </section>
+          )}
 
-            {!loading && !error && filtered.length === 0 && (
-              <p className="empty">
-                {submittedSearch
-                  ? `No results found for "${submittedSearch}".`
-                  : active === 'My Library'
-                    ? 'Abhi koi favourite song nahi hai. ❤️ par click karke songs save karo.'
-                    : songs.length === 0
-                      ? 'No songs uploaded yet. New songs will appear here.'
-                      : 'No music found.'}
-              </p>
-            )}
-          </section>
-        )}
+          {page !== 'Home' && page !== 'Details' && (
+            <section className="listing-page">
+              <div className="page-title-block">
+                <span className="section-eyebrow">PUNJABMUSIC.IN</span>
+                <h1>{page === 'Search' ? 'Search Results' : page}</h1>
+                <p>
+                  {page === 'Search' ? `Results for "${activeSearch}"` :
+                    page === 'Recently Played' ? 'Your recently played songs.' :
+                    page === 'Artists' ? 'Discover the artists behind the music.' :
+                    'Explore your music collection.'}
+                </p>
+              </div>
 
-        {active !== 'Home' && (
-          <button
-            onClick={() => changePage('Home')}
-            style={{
-              margin: '10px 0 30px',
-              padding: '10px 16px',
-              border: '1px solid #7540a5',
-              borderRadius: '8px',
-              background: 'transparent',
-              color: 'white',
-              cursor: 'pointer'
-            }}
-          >
-            <ArrowLeft size={16} /> Back to Home
-          </button>
-        )}
+              {page === 'Albums' && (
+                <div className="category-chips listing-categories">
+                  {categories.map((category) => (
+                    <button
+                      className={activeCategory === category ? 'selected' : ''}
+                      key={category}
+                      onClick={() => setActiveCategory(category)}
+                    >
+                      {category}
+                    </button>
+                  ))}
+                </div>
+              )}
 
-        <footer>
-          <div className="footer-logo">Punjab<span>music</span>.in</div>
-          <p>Feel The Music • Discover Your Sound</p>
-          <small>© 2026 Punjabmusic.in. All rights reserved.</small>
-        </footer>
+              {page === 'Artists' ? (
+                <div className="artist-grid artist-list">
+                  {popularArtists.map((artist) => (
+                    <button className="artist-card" key={artist.name} onClick={() => {
+                      setSearchText(artist.name);
+                      setActiveSearch(artist.name);
+                      setPage('Search');
+                    }}>
+                      <span className="artist-avatar"><Music2 size={25} /></span>
+                      <strong>{artist.name}</strong>
+                      <small>{artist.count} songs</small>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className="music-grid listing-grid">
+                  {(page === 'Trending' ? trendingSongs :
+                    page === 'New Releases' ? newSongs :
+                    page === 'My Library' ? favouriteSongs :
+                    page === 'Recently Played' ? recentSongs :
+                    filteredSongs).map(renderSongCard)}
+                </div>
+              )}
 
-      </main>
+              {!loading && page !== 'Artists' &&
+                (page === 'Trending' ? trendingSongs :
+                  page === 'New Releases' ? newSongs :
+                  page === 'My Library' ? favouriteSongs :
+                  page === 'Recently Played' ? recentSongs :
+                  filteredSongs).length === 0 && (
+                    <div className="empty-state">
+                      <Music2 size={38} />
+                      <h3>No songs found</h3>
+                      <p>Try another search or check back after songs are uploaded.</p>
+                    </div>
+                  )}
+            </section>
+          )}
 
-      <div
-        className="player"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr) minmax(180px, 1.4fr) minmax(100px, 1fr)',
-          alignItems: 'center',
-          gap: '15px',
-          padding: '12px 20px',
-          minHeight: '90px'
-        }}
-      >
-        <div className="now-playing" style={{ minWidth: 0 }}>
-          <div className="mini-cover">
-            {current?.cover_url
-              ? <img
-                  src={current.cover_url}
-                  alt=""
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                    borderRadius: '8px'
-                  }}
-                />
-              : <Disc3 />}
-          </div>
-
-          <div style={{ minWidth: 0 }}>
-            <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {current?.title || 'Punjabmusic.in'}
-            </strong>
-            <small style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {current?.artist || 'Feel The Music'}
-            </small>
-          </div>
-
-          {current && (
-            <button
-              className="heart-btn"
-              aria-label="Add to favourites"
-              onClick={() => toggleFavorite(current)}
-            >
-              <Heart
-                size={18}
-                fill={favorites.includes(current.id) ? '#b85cff' : 'none'}
-                color={favorites.includes(current.id) ? '#b85cff' : 'currentColor'}
-              />
-            </button>
+          {loading && (
+            <div className="loading-state"><span className="loader" /> Loading music...</div>
           )}
         </div>
 
-        <div style={{ width: '100%', minWidth: 0 }}>
-          <div
-            className="player-controls"
-            style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '22px' }}
-          >
-            <button aria-label="Previous" onClick={playPrevious} disabled={!songs.length}>
-              <SkipBack />
-            </button>
+        <footer className="site-footer">
+          <div className="footer-brand"><Headphones size={19} /> PunjabMusic.in</div>
+          <p>Feel The Music. Discover your sound.</p>
+          <span>© {new Date().getFullYear()} PunjabMusic.in</span>
+        </footer>
+      </main>
 
+      {currentSong && (
+        <div className="music-player">
+          <div className="player-song">
+            {currentSong.cover_url
+              ? <img src={currentSong.cover_url} alt="" />
+              : <div className="player-cover-fallback"><Music2 size={21} /></div>}
+            <div className="player-song-text">
+              <strong>{currentSong.title}</strong>
+              <span>{currentSong.artist || 'Unknown Artist'}</span>
+            </div>
             <button
-              className="main-play"
-              aria-label={playing ? 'Pause' : 'Play'}
-              onClick={() => {
-                if (!current && songs.length) {
-                  playSong(songs[0]);
-                } else if (current) {
-                  setPlaying(prev => !prev);
-                }
-              }}
-              disabled={!songs.length}
+              className={`player-heart ${favourites.includes(currentSong.id) ? 'liked' : ''}`}
+              onClick={() => toggleFavourite(currentSong)}
+              aria-label="Favourite"
             >
-              {playing
-                ? <Pause fill="currentColor" />
-                : <Play fill="currentColor" />}
-            </button>
-
-            <button aria-label="Next" onClick={playNext} disabled={!songs.length}>
-              <SkipForward />
+              <Heart size={18} fill={favourites.includes(currentSong.id) ? 'currentColor' : 'none'} />
             </button>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '9px',
-              width: '100%',
-              marginTop: '8px',
-              fontSize: '11px',
-              color: '#aaa'
-            }}
-          >
-            <span style={{ minWidth: '32px', textAlign: 'right' }}>
-              {formatTime(currentTime)}
-            </span>
+          <div className="player-center">
+            <div className="player-buttons">
+              <button onClick={playPrevious} aria-label="Previous"><SkipBack size={19} fill="currentColor" /></button>
+              <button className="player-main-button" onClick={() => setPlaying(!playing)} aria-label="Play or pause">
+                {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
+              </button>
+              <button onClick={playNext} aria-label="Next"><SkipForward size={19} fill="currentColor" /></button>
+            </div>
+            <div className="progress-row">
+              <span>{formatTime(currentTime)}</span>
+              <input
+                type="range"
+                min="0"
+                max={duration || 0}
+                value={Math.min(currentTime, duration || 0)}
+                onChange={(event) => {
+                  const value = Number(event.target.value);
+                  if (audioRef.current) audioRef.current.currentTime = value;
+                  setCurrentTime(value);
+                }}
+              />
+              <span>{formatTime(duration)}</span>
+            </div>
+          </div>
 
+          <div className="player-volume">
+            <button onClick={() => setMuted(!muted)} aria-label="Mute">
+              {muted || volume === 0 ? <VolumeX size={19} /> : <Volume2 size={19} />}
+            </button>
             <input
               type="range"
               min="0"
-              max={duration || 0}
-              step="0.1"
-              value={Math.min(currentTime, duration || 0)}
-              onChange={e => seekSong(e.target.value)}
-              disabled={!current || !duration}
-              aria-label="Song progress"
-              style={{
-                flex: 1,
-                minWidth: 0,
-                height: '5px',
-                accentColor: '#b85cff',
-                cursor: duration ? 'pointer' : 'default'
+              max="1"
+              step="0.01"
+              value={muted ? 0 : volume}
+              onChange={(event) => {
+                setVolume(Number(event.target.value));
+                setMuted(false);
               }}
             />
-
-            <span style={{ minWidth: '32px' }}>
-              {formatTime(duration)}
-            </span>
           </div>
         </div>
+      )}
 
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            gap: '9px'
-          }}
-        >
-          <button
-            aria-label={muted ? 'Unmute' : 'Mute'}
-            onClick={() => setMuted(prev => !prev)}
-            style={{ color: 'inherit', background: 'transparent', border: 0, cursor: 'pointer' }}
-          >
-            {muted || volume === 0
-              ? <VolumeX size={20} />
-              : volume < 0.5
-                ? <Volume1 size={20} />
-                : <Volume2 size={20} />}
-          </button>
-
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={muted ? 0 : volume}
-            onChange={e => {
-              setVolume(Number(e.target.value));
-              setMuted(false);
-            }}
-            aria-label="Volume"
-            style={{
-              width: '85px',
-              accentColor: '#b85cff',
-              cursor: 'pointer'
-            }}
-          />
-        </div>
-      </div>
-
+      <audio
+        ref={audioRef}
+        onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime || 0)}
+        onLoadedMetadata={() => setDuration(audioRef.current?.duration || 0)}
+        onEnded={playNext}
+        onError={() => setPlaying(false)}
+      />
     </div>
   );
 }
