@@ -1,3 +1,4 @@
+
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 import Admin from './Admin';
@@ -5,7 +6,7 @@ import {
   Music2, Search, Home, TrendingUp, Disc3, Library, Clock3,
   Users, Play, Pause, Heart, SkipBack, SkipForward, Volume2,
   VolumeX, ArrowLeft, Headphones, Shield, CalendarDays, Trophy,
-  Eye, RefreshCw
+  Download, Share2
 } from 'lucide-react';
 
 const RECENT_KEY = 'punjabmusic_recent';
@@ -32,6 +33,10 @@ function getVisitorId() {
   } catch {
     return crypto.randomUUID();
   }
+}
+
+function getSongIdFromUrl() {
+  return new URLSearchParams(window.location.search).get('song');
 }
 
 const formatTime = (seconds) => {
@@ -61,6 +66,7 @@ export default function App() {
   const [recentIds, setRecentIds] = useState(() => readStorage(RECENT_KEY, []));
   const [favourites, setFavourites] = useState(() => readStorage(FAV_KEY, []));
   const [visitorId] = useState(getVisitorId);
+  const [shareMessage, setShareMessage] = useState('');
 
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -81,6 +87,39 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem(FAV_KEY, JSON.stringify(favourites));
   }, [favourites]);
+
+  // Keep the selected song synchronized with its shareable URL.
+  useEffect(() => {
+    function syncSongFromUrl() {
+      const songId = getSongIdFromUrl();
+
+      if (songId) {
+        const found = songs.find((song) => song.id === songId);
+
+        if (found) {
+          setDetailSong(found);
+          setPage('Details');
+        }
+      } else {
+        setDetailSong(null);
+        setPage('Home');
+      }
+    }
+
+    window.addEventListener('popstate', syncSongFromUrl);
+    syncSongFromUrl();
+
+    return () => window.removeEventListener('popstate', syncSongFromUrl);
+  }, [songs]);
+
+  // Update browser title for individual song pages.
+  useEffect(() => {
+    if (page === 'Details' && detailSong) {
+      document.title = `${detailSong.title} - ${detailSong.artist || 'Music'} | PunjabMusic.in`;
+    } else {
+      document.title = 'PunjabMusic.in - Feel The Music';
+    }
+  }, [page, detailSong]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -223,14 +262,60 @@ export default function App() {
     setDetailSong(null);
   }
 
+  // Open a song with its own shareable URL.
   function openDetails(song) {
+    if (!song) return;
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('song', song.id);
+
+    window.history.pushState({}, '', url.pathname + url.search);
     setDetailSong(song);
     setPage('Details');
+    setShareMessage('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function goBack() {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('song');
+
+    window.history.pushState({}, '', url.pathname + url.search);
     setDetailSong(null);
     setPage('Home');
+    setShareMessage('');
+  }
+
+  // Share song link using device share menu or clipboard.
+  async function shareSong(song) {
+    if (!song) return;
+
+    const url = new URL(window.location.href);
+    url.searchParams.set('song', song.id);
+
+    const shareUrl = url.toString();
+    const shareData = {
+      title: `${song.title} - PunjabMusic.in`,
+      text: `Listen to ${song.title} by ${song.artist || 'Unknown Artist'} on PunjabMusic.in`,
+      url: shareUrl
+    };
+
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+        setShareMessage('Share menu opened.');
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        setShareMessage('Song link copied!');
+      } else {
+        window.prompt('Copy this song link:', shareUrl);
+        setShareMessage('Copy the song link to share it.');
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        setShareMessage('Could not share the link. Please try again.');
+      }
+    }
   }
 
   const filteredSongs = useMemo(() => {
@@ -384,8 +469,8 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <button className="brand" onClick={() => {
+          goBack();
           setPage('Home');
-          setDetailSong(null);
         }}>
           <span className="brand-icon"><Headphones size={23} /></span>
           <span>Punjab<span className="brand-highlight">Music</span><small>.in</small></span>
@@ -407,6 +492,10 @@ export default function App() {
               key={item.name}
               className={`nav-link ${page === item.name ? 'active' : ''}`}
               onClick={() => {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('song');
+                window.history.pushState({}, '', url.pathname + url.search);
+
                 setPage(item.name);
                 setDetailSong(null);
                 setActiveSearch('');
@@ -517,17 +606,22 @@ export default function App() {
 
           {page === 'Details' && detailSong && (
             <section className="details-page">
-              <button className="back-link" onClick={goBack}><ArrowLeft size={17} /> Back</button>
+              <button className="back-link" onClick={goBack}>
+                <ArrowLeft size={17} /> Back
+              </button>
+
               <div className="details-panel">
                 <div className="details-art">
                   {detailSong.cover_url
                     ? <img src={detailSong.cover_url} alt={detailSong.title} />
                     : <div className="details-placeholder"><Music2 size={70} /></div>}
                 </div>
+
                 <div className="details-info">
                   <span className="section-eyebrow">SONG DETAILS</span>
                   <h1>{detailSong.title}</h1>
                   <h3>{detailSong.artist || 'Unknown Artist'}</h3>
+
                   <div className="details-meta">
                     <span>{detailSong.category || 'Music'}</span>
                     {detailSong.created_at && (
@@ -536,10 +630,12 @@ export default function App() {
                     <span><Play size={15} /> {formatNumber(detailSong.play_count)} plays</span>
                     <span><Heart size={15} /> {formatNumber(likeCounts[detailSong.id])} likes</span>
                   </div>
+
                   <div className="details-actions">
                     <button className="hero-cta" onClick={() => playSong(detailSong)}>
                       <Play size={18} fill="currentColor" /> Play Song
                     </button>
+
                     <button
                       className={`details-fav ${favourites.includes(detailSong.id) ? 'liked' : ''}`}
                       onClick={() => toggleFavourite(detailSong)}
@@ -547,10 +643,48 @@ export default function App() {
                       <Heart size={18} fill={favourites.includes(detailSong.id) ? 'currentColor' : 'none'} />
                       {favourites.includes(detailSong.id) ? 'Liked' : 'Like Song'}
                     </button>
+
+                    <button
+                      className="details-fav"
+                      onClick={() => shareSong(detailSong)}
+                    >
+                      <Share2 size={18} /> Share Song
+                    </button>
+
+                    {detailSong.allow_download === true && (
+                      <a
+                        className="details-fav"
+                        href={detailSong.audio_url}
+                        download
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Download size={18} /> Download Song
+                      </a>
+                    )}
                   </div>
+
+                  {detailSong.allow_download !== true && (
+                    <p className="download-note">
+                      Download is available only for songs approved for downloading.
+                    </p>
+                  )}
+
+                  {shareMessage && (
+                    <p className="admin-message" role="status">{shareMessage}</p>
+                  )}
+
+                  <p className="song-share-url">
+                    Song link: {window.location.href}
+                  </p>
                 </div>
               </div>
-              {renderSongSection('More Music', 'KEEP LISTENING', songs.filter((song) => song.id !== detailSong.id).slice(0, 4))}
+
+              {renderSongSection(
+                'More Music',
+                'KEEP LISTENING',
+                songs.filter((song) => song.id !== detailSong.id).slice(0, 4)
+              )}
             </section>
           )}
 
@@ -653,6 +787,7 @@ export default function App() {
               </button>
               <button onClick={playNext} aria-label="Next"><SkipForward size={19} fill="currentColor" /></button>
             </div>
+
             <div className="progress-row">
               <span>{formatTime(currentTime)}</span>
               <input
