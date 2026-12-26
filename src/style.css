@@ -548,3 +548,520 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--purple); ou
     font-size: 9px;
   }
 }
+
+/* ==========================================
+   PUNJABMUSIC.IN — DESIGN UPGRADE
+   ========================================== */
+
+/* Smooth page experience */
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  overflow-x: hidden;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Better topbar */
+.topbar {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.search-form {
+  transition: border-color .2s, box-shadow .2s;
+}
+
+.search-form:focus-within {
+  border-color: #9b5cff88;
+  box-shadow: 0 0 0 3px #9b5cff18;
+}
+
+/* Hero improvements */
+.hero-banner {
+  isolation: isolate;
+  box-shadow: 0 15px 50px #0003;
+}
+
+.hero-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 45%, #a45cff0b);
+  z-index: 0;
+}
+
+.hero-copy {
+  z-index: 1;
+}
+
+.hero-cta {
+  transition: transform .2s, box-shadow .2s, filter .2s;
+}
+
+.hero-cta:hover {
+  box-shadow: 0 10px 30px #914be966;
+}
+
+/* Category chips */
+.category-chips button {
+  transition: all .2s ease;
+}
+
+.category-chips button:active {
+  transform: scale(.96);
+}
+
+/* Song cards */
+.music-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform .25s ease, border-color .25s ease,
+    box-shadow .25s ease;
+}
+
+.music-card:hover {
+  box-shadow: 0 13px 30px #0005;
+}
+
+.cover-wrap {
+  isolation: isolate;
+}
+
+.song-cover {
+  transition: transform .45s ease;
+}
+
+.music-card:hover .song-cover {
+  transform: scale(1.045);
+}
+
+.cover-play {
+  z-index: 2;
+}
+
+.like-button {
+  z-index: 3;
+  transition: transform .2s, background .2s;
+}
+
+.like-button:hover {
+  transform: scale(1.1);
+  background: #8b4be9;
+}
+
+.song-title-button {
+  line-height: 1.5;
+}
+
+/* Artist cards */
+.artist-card {
+  transition: transform .2s ease, border-color .2s ease,
+    background .2s ease;
+}
+
+.artist-card:hover {
+  transform: translateY(-3px);
+}
+
+.artist-avatar {
+  flex-shrink: 0;
+}
+
+/* ==========================================
+   SHARE PANEL
+   ========================================== */
+
+.share-panel {
+  width: 100%;
+  max-width: 570px;
+  margin-top: 24px;
+  padding: 19px;
+  background: linear-gradient(145deg, #1c1728, #13101d);
+  border: 1px solid #a36aff35;
+  border-radius: 15px;
+}
+
+.share-panel h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 16px;
+  color: #f5efff;
+  font: 700 16px 'Outfit', sans-serif;
+}
+
+.share-panel h3 svg {
+  color: #bd91ff;
+}
+
+.share-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.share-option {
+  min-width: 0;
+  min-height: 75px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 5px;
+  color: white;
+  border: 1px solid #ffffff12;
+  border-radius: 11px;
+  background: #ffffff08;
+  font-size: 10px;
+  font-weight: 700;
+  transition: transform .2s, border-color .2s, background .2s;
+}
+
+.share-option:hover {
+  transform: translateY(-3px);
+  border-color: #ffffff35;
+}
+
+.share-option svg {
+  width: 22px;
+  height: 22px;
+}
+
+.whatsapp-share:hover {
+  background: #168b4c33;
+  border-color: #25d36688;
+}
+
+.telegram-share:hover {
+  background: #168fc033;
+  border-color: #29a9eb88;
+}
+
+.facebook-share:hover {
+  background: #2362c533;
+  border-color: #4385ed88;
+}
+
+.instagram-share:hover {
+  background: #b52a7833;
+  border-color: #e34d9b88;
+}
+
+.share-option:active {
+  transform: scale(.96);
+}
+
+.share-message {
+  margin-top: 12px;
+  color: #c7a4ff;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.song-share-url {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: #a99dbb;
+  font-size: 10px;
+  line-height: 1.7;
+  margin-top: 13px;
+}
+
+/* Song details */
+.details-panel {
+  box-shadow: 0 15px 45px #0003;
+}
+
+.details-art {
+  box-shadow: 0 12px 35px #0005;
+}
+
+.details-info {
+  min-width: 0;
+}
+
+.details-info h1 {
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+
+.details-actions button {
+  transition: transform .2s, filter .2s;
+}
+
+.details-actions button:hover {
+  filter: brightness(1.15);
+  transform: translateY(-2px);
+}
+
+.details-fav {
+  transition: .2s;
+}
+
+.details-fav:hover {
+  border-color: #a36aff88;
+}
+
+.download-note {
+  color: #938ba5;
+  font-size: 10px;
+  line-height: 1.6;
+  margin-top: 14px;
+}
+
+/* Music player */
+.music-player {
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 -10px 35px #0003;
+}
+
+.player-song-text strong {
+  color: #fff;
+}
+
+.player-buttons button {
+  transition: color .2s, transform .2s;
+}
+
+.player-buttons button:hover {
+  color: #c39aff;
+  transform: scale(1.1);
+}
+
+.player-main-button {
+  box-shadow: 0 4px 16px #9b5cff55;
+}
+
+.progress-row input,
+.player-volume input {
+  accent-color: #a66cff;
+}
+
+.player-heart {
+  transition: transform .2s;
+}
+
+.player-heart:hover {
+  transform: scale(1.15);
+}
+
+/* Loading and empty states */
+.loading-state {
+  color: #c1b3d3;
+}
+
+.loader {
+  border-width: 3px;
+}
+
+.empty-state {
+  padding: 35px 15px;
+  border: 1px dashed #a36aff35;
+  border-radius: 15px;
+  background: #15111f;
+}
+
+.empty-state svg {
+  color: #bd91ff;
+}
+
+.empty-state p {
+  color: #9990a8;
+  line-height: 1.7;
+}
+
+/* Footer */
+.site-footer {
+  line-height: 1.8;
+}
+
+.footer-brand {
+  white-space: nowrap;
+}
+
+/* Admin improvements */
+.login-card,
+.upload-card,
+.admin-content,
+.admin-panel,
+.admin-analytics {
+  box-shadow: 0 10px 35px #0002;
+}
+
+.admin-panel button {
+  transition: filter .2s, transform .2s;
+}
+
+.admin-panel button:hover {
+  filter: brightness(1.13);
+}
+
+.admin-song {
+  flex-wrap: wrap;
+}
+
+.admin-song-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0c0a14;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #48345f;
+  border-radius: 20px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #8050bd;
+}
+
+/* Selection */
+::selection {
+  color: white;
+  background: #7840d8;
+}
+
+/* ==========================================
+   RESPONSIVE DESIGN
+   ========================================== */
+
+@media (max-width: 1100px) {
+  .share-panel {
+    max-width: 100%;
+  }
+
+  .details-panel {
+    gap: 24px;
+  }
+
+  .details-art {
+    width: 210px;
+    flex-basis: 210px;
+  }
+}
+
+@media (max-width: 760px) {
+  .hero-banner {
+    border-radius: 15px;
+  }
+
+  .hero-copy h1 {
+    letter-spacing: -1.5px;
+  }
+
+  .section-heading {
+    align-items: center;
+  }
+
+  .music-section {
+    margin-top: 28px;
+  }
+
+  .share-panel {
+    padding: 14px;
+    margin-top: 19px;
+  }
+
+  .share-panel h3 {
+    font-size: 15px;
+  }
+
+  .share-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 7px;
+  }
+
+  .share-option {
+    min-height: 68px;
+    font-size: 9px;
+    padding: 9px 2px;
+  }
+
+  .share-option svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .details-panel {
+    width: 100%;
+  }
+
+  .details-info {
+    width: 100%;
+  }
+
+  .details-meta {
+    gap: 11px;
+  }
+
+  .site-footer {
+    padding-bottom: 18px;
+  }
+
+  .music-player {
+    box-shadow: 0 -8px 25px #0005;
+  }
+
+  .player-buttons button {
+    padding: 4px;
+  }
+}
+
+@media (max-width: 390px) {
+  .share-options {
+    gap: 5px;
+  }
+
+  .share-option {
+    font-size: 8px;
+  }
+
+  .share-option svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .details-actions {
+    gap: 7px;
+  }
+
+  .details-actions .hero-cta,
+  .details-actions .details-fav {
+    padding: 10px;
+    font-size: 10px;
+  }
+}
+
+/* Reduce animations for accessibility */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
