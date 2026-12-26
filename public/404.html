@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PunjabMusic.in</title>
+
+    <script>
+      (function () {
+        var requestedPath =
+          window.location.pathname +
+          window.location.search +
+          window.location.hash;
+
+        try {
+          sessionStorage.setItem('spa-redirect', requestedPath);
+        } catch (error) {}
+
+        window.location.replace('/PunjabMusic.in/');
+      })();
+    </script>
+  </head>
+
+  <body>
+    Opening PunjabMusic.in...
+  </body>
+</html>
