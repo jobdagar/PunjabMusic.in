@@ -1,13 +1,53 @@
+
 import React, { useState, useEffect } from 'react';
 import { supabase } from './lib/supabase';
 import {
   Music2, Upload, LogOut, Trash2, ListMusic,
   LayoutDashboard, LoaderCircle, Heart, Play,
-  Trophy, RefreshCw
+  Trophy, RefreshCw, Link as LinkIcon, Headphones
 } from 'lucide-react';
 
 const number = (value) =>
   new Intl.NumberFormat('en-IN').format(Number(value || 0));
+
+const categories = [
+  'Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'
+];
+
+// Only remove files that belong to our own Supabase music bucket.
+function getMusicStoragePath(url) {
+  if (!url) return null;
+
+  try {
+    const parsed = new URL(url);
+    const marker = '/storage/v1/object/public/music/';
+    const index = parsed.pathname.indexOf(marker);
+
+    if (
+      !parsed.hostname.endsWith('.supabase.co') ||
+      index === -1
+    ) return null;
+
+    return decodeURIComponent(
+      parsed.pathname.slice(index + marker.length)
+    );
+  } catch {
+    return null;
+  }
+}
+
+function isValidMp3Url(value) {
+  try {
+    const url = new URL(value.trim());
+
+    return (
+      url.protocol === 'https:' &&
+      url.pathname.toLowerCase().endsWith('.mp3')
+    );
+  } catch {
+    return false;
+  }
+}
 
 export default function Admin() {
   const [session, setSession] = useState(null);
@@ -15,6 +55,7 @@ export default function Admin() {
   const [songs, setSongs] = useState([]);
   const [likeCounts, setLikeCounts] = useState({});
   const [uploading, setUploading] = useState(false);
+  const [urlAdding, setUrlAdding] = useState(false);
   const [message, setMessage] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
@@ -24,8 +65,17 @@ export default function Admin() {
     category: 'Punjabi'
   });
 
+  const [urlForm, setUrlForm] = useState({
+    title: '',
+    artist: '',
+    category: 'Punjabi',
+    audioUrl: ''
+  });
+
   const [audio, setAudio] = useState(null);
   const [cover, setCover] = useState(null);
+  const [urlCover, setUrlCover] = useState(null);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
@@ -80,7 +130,9 @@ export default function Admin() {
     setRefreshing(true);
 
     const [{ data, error }, likesResult] = await Promise.all([
-      supabase.from('songs').select('*').order('created_at', { ascending: false }),
+      supabase.from('songs')
+        .select('*')
+        .order('created_at', { ascending: false }),
       supabase.rpc('get_song_like_counts')
     ]);
 
@@ -103,6 +155,7 @@ export default function Admin() {
     setRefreshing(false);
   }
 
+  // Upload MP3 file from computer
   async function uploadSong(event) {
     event.preventDefault();
 
@@ -166,8 +219,8 @@ export default function Admin() {
       const { error: dbError } = await supabase
         .from('songs')
         .insert([{
-          title: form.title,
-          artist: form.artist,
+          title: form.title.trim(),
+          artist: form.artist.trim(),
           category: form.category,
           audio_url: audioUrl,
           cover_url: coverUrl
@@ -197,12 +250,86 @@ export default function Admin() {
     }
   }
 
+  // Add song using a direct MP3 URL
+  async function addSongByUrl(event) {
+    event.preventDefault();
+
+    const audioUrl = urlForm.audioUrl.trim();
+
+    if (!isValidMp3Url(audioUrl)) {
+      setMessage('Please enter a valid HTTPS direct MP3 URL.');
+      return;
+    }
+
+    if (urlCover && !urlCover.type.startsWith('image/')) {
+      setMessage('Please select a valid cover image.');
+      return;
+    }
+
+    setUrlAdding(true);
+    setMessage('Adding song from URL...');
+
+    let coverPath = null;
+
+    try {
+      let coverUrl = null;
+
+      if (urlCover) {
+        const id = crypto.randomUUID();
+        coverPath = `${id}-cover-${urlCover.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
+
+        const { error: coverError } = await supabase.storage
+          .from('music')
+          .upload(coverPath, urlCover);
+
+        if (coverError) throw coverError;
+
+        coverUrl = supabase.storage
+          .from('music')
+          .getPublicUrl(coverPath).data.publicUrl;
+      }
+
+      const { error } = await supabase
+        .from('songs')
+        .insert([{
+          title: urlForm.title.trim(),
+          artist: urlForm.artist.trim(),
+          category: urlForm.category,
+          audio_url: audioUrl,
+          cover_url: coverUrl
+        }]);
+
+      if (error) throw error;
+
+      setUrlForm({
+        title: '',
+        artist: '',
+        category: 'Punjabi',
+        audioUrl: ''
+      });
+
+      setUrlCover(null);
+      event.target.reset();
+
+      setMessage('Song added successfully using MP3 URL!');
+      await loadDashboard();
+
+    } catch (error) {
+      if (coverPath) {
+        await supabase.storage.from('music').remove([coverPath]);
+      }
+
+      setMessage(error.message || 'Could not add song.');
+    } finally {
+      setUrlAdding(false);
+    }
+  }
+
   async function deleteSong(song) {
     if (!window.confirm(`Delete "${song.title}"?`)) return;
 
     const paths = [song.audio_url, song.cover_url]
-      .filter(Boolean)
-      .map((url) => url.split('/music/').pop())
+      .map(getMusicStoragePath)
       .filter(Boolean);
 
     const { error } = await supabase
@@ -280,7 +407,9 @@ export default function Admin() {
           <button onClick={loadDashboard} disabled={refreshing}>
             <RefreshCw size={16} /> Refresh
           </button>
-          <button onClick={logout}><LogOut size={17} /> Logout</button>
+          <button onClick={logout}>
+            <LogOut size={17} /> Logout
+          </button>
         </div>
       </header>
 
@@ -352,6 +481,7 @@ export default function Admin() {
           )}
         </section>
 
+        {/* Upload MP3 file */}
         <section className="upload-card">
           <h2><Upload /> Upload New Song</h2>
 
@@ -377,8 +507,9 @@ export default function Admin() {
               value={form.category}
               onChange={(event) => setForm({ ...form, category: event.target.value })}
             >
-              {['Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood']
-                .map((category) => <option key={category}>{category}</option>)}
+              {categories.map((category) => (
+                <option key={category}>{category}</option>
+              ))}
             </select>
 
             <label>MP3 Audio File</label>
@@ -402,10 +533,92 @@ export default function Admin() {
                 : <><Upload size={18} /> Upload Song</>}
             </button>
           </form>
-
-          {message && <p className="admin-message">{message}</p>}
         </section>
 
+        {/* Add song using URL */}
+        <section className="upload-card">
+          <h2><LinkIcon /> Add Song by MP3 URL</h2>
+          <p>Enter a direct MP3 link to add a song without uploading its audio file.</p>
+
+          <form onSubmit={addSongByUrl}>
+            <label>Song Name</label>
+            <input
+              required
+              value={urlForm.title}
+              onChange={(event) =>
+                setUrlForm({ ...urlForm, title: event.target.value })
+              }
+              placeholder="Enter song name"
+            />
+
+            <label>Singer / Artist</label>
+            <input
+              required
+              value={urlForm.artist}
+              onChange={(event) =>
+                setUrlForm({ ...urlForm, artist: event.target.value })
+              }
+              placeholder="Enter singer name"
+            />
+
+            <label>Category</label>
+            <select
+              value={urlForm.category}
+              onChange={(event) =>
+                setUrlForm({ ...urlForm, category: event.target.value })
+              }
+            >
+              {categories.map((category) => (
+                <option key={category}>{category}</option>
+              ))}
+            </select>
+
+            <label>Direct MP3 URL</label>
+            <input
+              type="url"
+              required
+              value={urlForm.audioUrl}
+              onChange={(event) =>
+                setUrlForm({ ...urlForm, audioUrl: event.target.value })
+              }
+              placeholder="https://example.com/song.mp3"
+            />
+
+            {urlForm.audioUrl && isValidMp3Url(urlForm.audioUrl) && (
+              <div style={{ margin: '12px 0' }}>
+                <p><Headphones size={15} /> Audio Preview</p>
+                <audio
+                  controls
+                  preload="none"
+                  src={urlForm.audioUrl.trim()}
+                  style={{ width: '100%' }}
+                >
+                  Your browser does not support audio playback.
+                </audio>
+              </div>
+            )}
+
+            <label>Cover Image (Optional)</label>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(event) => setUrlCover(event.target.files[0])}
+            />
+
+            <button type="submit" disabled={urlAdding}>
+              {urlAdding
+                ? <><LoaderCircle className="spin" /> Adding Song...</>
+                : <><LinkIcon size={18} /> Add Song by URL</>}
+            </button>
+          </form>
+
+          <p className="admin-message">
+            Only use MP3 links you have permission to stream on your website.
+            The link must be publicly playable.
+          </p>
+        </section>
+
+        {/* Song list */}
         <section className="song-list">
           <h2><ListMusic /> Uploaded Songs ({songs.length})</h2>
 
@@ -419,7 +632,11 @@ export default function Admin() {
                   <Heart size={12} /> {number(likeCounts[song.id])} likes
                 </small>
               </div>
-              <button onClick={() => deleteSong(song)} aria-label="Delete song">
+
+              <button
+                onClick={() => deleteSong(song)}
+                aria-label="Delete song"
+              >
                 <Trash2 />
               </button>
             </div>
