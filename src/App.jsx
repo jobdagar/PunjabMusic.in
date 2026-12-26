@@ -6,7 +6,7 @@ import {
   Music2, Search, Home, TrendingUp, Disc3, Library, Clock3,
   Users, Play, Pause, Heart, SkipBack, SkipForward, Volume2,
   VolumeX, ArrowLeft, Headphones, Shield, CalendarDays, Trophy,
-  Download, Share2
+  Download, Share2, MessageCircle, Facebook, Instagram, Send, Copy
 } from 'lucide-react';
 
 const RECENT_KEY = 'punjabmusic_recent';
@@ -25,12 +25,10 @@ const readStorage = (key, fallback) => {
 function getVisitorId() {
   try {
     let id = localStorage.getItem(VISITOR_KEY);
-
     if (!id) {
       id = crypto.randomUUID();
       localStorage.setItem(VISITOR_KEY, id);
     }
-
     return id;
   } catch {
     return crypto.randomUUID();
@@ -58,21 +56,17 @@ function getSongSlug(song, allSongs = []) {
     const itemBase =
       slugify(item?.title) ||
       `song-${String(item?.id || '').slice(0, 8)}`;
-
     return itemBase === base;
   });
 
-  if (duplicates.length > 1) {
-    return `${base}-${String(song?.id || '').slice(0, 8)}`;
-  }
-
-  return base;
+  return duplicates.length > 1
+    ? `${base}-${String(song?.id || '').slice(0, 8)}`
+    : base;
 }
 
 function restoreGitHubPagesRoute() {
   try {
     const savedPath = sessionStorage.getItem('spa-redirect');
-
     if (savedPath && savedPath.startsWith(SITE_BASE)) {
       sessionStorage.removeItem('spa-redirect');
       window.history.replaceState({}, '', savedPath);
@@ -96,10 +90,8 @@ function getSongRouteFromUrl() {
 
 const formatTime = (seconds) => {
   if (!Number.isFinite(seconds)) return '0:00';
-
   const min = Math.floor(seconds / 60);
   const sec = Math.floor(seconds % 60).toString().padStart(2, '0');
-
   return `${min}:${sec}`;
 };
 
@@ -107,12 +99,7 @@ const formatNumber = (value) =>
   new Intl.NumberFormat('en-IN').format(Number(value || 0));
 
 const categories = [
-  'All',
-  'Punjabi',
-  'Haryanvi',
-  'Rajasthani',
-  'DJ',
-  'Bollywood'
+  'All', 'Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'
 ];
 
 export default function App() {
@@ -152,7 +139,6 @@ export default function App() {
     localStorage.setItem(FAV_KEY, JSON.stringify(favourites));
   }, [favourites]);
 
-  // Song URL synchronization
   useEffect(() => {
     function syncSongFromUrl() {
       const { legacyId, slug } = getSongRouteFromUrl();
@@ -172,7 +158,6 @@ export default function App() {
               `${SITE_BASE}song/${getSongSlug(found, songs)}`
             );
           }
-
           setDetailSong(found);
           setPage('Details');
         } else if (!loading) {
@@ -187,26 +172,18 @@ export default function App() {
 
     window.addEventListener('popstate', syncSongFromUrl);
     syncSongFromUrl();
-
-    return () => {
-      window.removeEventListener('popstate', syncSongFromUrl);
-    };
+    return () => window.removeEventListener('popstate', syncSongFromUrl);
   }, [songs, loading]);
 
-  // Browser title
   useEffect(() => {
-    if (page === 'Details' && detailSong) {
-      document.title =
-        `${detailSong.title} - ${detailSong.artist || 'Music'} | PunjabMusic.in`;
-    } else {
-      document.title = 'PunjabMusic.in - Feel The Music';
-    }
+    document.title =
+      page === 'Details' && detailSong
+        ? `${detailSong.title} - ${detailSong.artist || 'Music'} | PunjabMusic.in`
+        : 'PunjabMusic.in - Feel The Music';
   }, [page, detailSong]);
 
-  // Audio player
   useEffect(() => {
     const audio = audioRef.current;
-
     if (!audio || !currentSong) return;
 
     audio.src = currentSong.audio_url;
@@ -235,11 +212,7 @@ export default function App() {
     }
 
     const [{ data, error }, likesResult] = await Promise.all([
-      supabase
-        .from('songs')
-        .select('*')
-        .order('created_at', { ascending: false }),
-
+      supabase.from('songs').select('*').order('created_at', { ascending: false }),
       supabase.rpc('get_song_like_counts')
     ]);
 
@@ -254,11 +227,9 @@ export default function App() {
       console.error('Likes load error:', likesResult.error.message);
     } else {
       const counts = {};
-
       (likesResult.data || []).forEach((item) => {
         counts[item.song_id] = Number(item.like_count || 0);
       });
-
       setLikeCounts(counts);
     }
 
@@ -267,7 +238,6 @@ export default function App() {
 
   async function recordPlay(songId) {
     if (!supabase || lastCountedSongRef.current === songId) return;
-
     lastCountedSongRef.current = songId;
 
     const { data, error } = await supabase.rpc('record_song_play', {
@@ -310,16 +280,12 @@ export default function App() {
         : old.filter((id) => id !== song.id);
 
       localStorage.setItem(FAV_KEY, JSON.stringify(next));
-
       return next;
     });
 
     setLikeCounts((old) => ({
       ...old,
-      [song.id]: Math.max(
-        0,
-        (old[song.id] || 0) + (isLiked ? 1 : -1)
-      )
+      [song.id]: Math.max(0, (old[song.id] || 0) + (isLiked ? 1 : -1))
     }));
   }
 
@@ -331,46 +297,30 @@ export default function App() {
     setPlaying(true);
     setCurrentTime(0);
 
-    setRecentIds((old) => [
-      song.id,
-      ...old.filter((id) => id !== song.id)
-    ].slice(0, 30));
+    setRecentIds((old) =>
+      [song.id, ...old.filter((id) => id !== song.id)].slice(0, 30)
+    );
   }
 
   function playNext() {
     if (!songs.length) return;
-
-    const index = songs.findIndex(
-      (song) => song.id === currentSong?.id
-    );
-
-    const next = songs[(index + 1 + songs.length) % songs.length];
-
-    playSong(next);
+    const index = songs.findIndex((song) => song.id === currentSong?.id);
+    playSong(songs[(index + 1 + songs.length) % songs.length]);
   }
 
   function playPrevious() {
     if (!songs.length) return;
-
-    const index = songs.findIndex(
-      (song) => song.id === currentSong?.id
-    );
-
-    const previous =
-      songs[(index - 1 + songs.length) % songs.length];
-
-    playSong(previous);
+    const index = songs.findIndex((song) => song.id === currentSong?.id);
+    playSong(songs[(index - 1 + songs.length) % songs.length]);
   }
 
   function searchSongs(event) {
     event?.preventDefault();
-
     setActiveSearch(searchText.trim());
     setPage('Search');
     setDetailSong(null);
   }
 
-  // Open song with clean URL
   function openDetails(song) {
     if (!song) return;
 
@@ -378,55 +328,77 @@ export default function App() {
       `${SITE_BASE}song/${encodeURIComponent(getSongSlug(song, songs))}`;
 
     window.history.pushState({}, '', cleanUrl);
-
     setDetailSong(song);
     setPage('Details');
     setShareMessage('');
 
-    window.scrollTo({
-      top: 0,
-      behavior: 'smooth'
-    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function goBack() {
     window.history.pushState({}, '', SITE_BASE);
-
     setDetailSong(null);
     setPage('Home');
     setShareMessage('');
   }
 
-  // WhatsApp share with song information
-  function shareSong(song) {
-    if (!song) return;
-
+  // Create share information for each song
+  function getShareData(song) {
     const slug = getSongSlug(song, songs);
-
-    const shareUrl =
+    const url =
       `${window.location.origin}${SITE_BASE}song/${encodeURIComponent(slug)}`;
 
-    const message = [
-      `🎵 ${song.title || 'Untitled Song'}`,
-      `🎤 Artist: ${song.artist || 'Unknown Artist'}`,
-      '',
-      '🎧 Listen now on PunjabMusic.in',
-      shareUrl
-    ].join('\n');
+    const title = song.title || 'Untitled Song';
+    const artist = song.artist || 'Unknown Artist';
 
-    const whatsappUrl =
-      `https://wa.me/?text=${encodeURIComponent(message)}`;
+    const message =
+      `🎵 ${title}\n🎤 Artist: ${artist}\n\n🎧 Listen now on PunjabMusic.in\n${url}`;
 
-    const openedWindow = window.open(
-      whatsappUrl,
-      '_blank',
-      'noopener,noreferrer'
+    return { url, title, message };
+  }
+
+  function openShareWindow(url, successMessage) {
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+
+    setShareMessage(
+      opened
+        ? successMessage
+        : 'New window nahi khuli. Browser pop-ups allow karke dobara try karein.'
     );
+  }
 
-    if (openedWindow) {
-      setShareMessage('WhatsApp opened. Send the message to share this song.');
-    } else {
-      setShareMessage('WhatsApp could not open. Please allow pop-ups and try again.');
+  function shareSong(song, platform) {
+    if (!song) return;
+
+    const { url, title, message } = getShareData(song);
+
+    if (platform === 'whatsapp') {
+      openShareWindow(
+        `https://wa.me/?text=${encodeURIComponent(message)}`,
+        'WhatsApp opened. Ab message send kar sakte hain.'
+      );
+    } else if (platform === 'telegram') {
+      openShareWindow(
+        `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(`🎵 ${title} - ${song.artist || 'Unknown Artist'}`)}`,
+        'Telegram opened. Ab song share kar sakte hain.'
+      );
+    } else if (platform === 'facebook') {
+      openShareWindow(
+        `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`,
+        'Facebook share window opened.'
+      );
+    } else if (platform === 'instagram') {
+      copySongLink(url);
+    }
+  }
+
+  async function copySongLink(url) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setShareMessage('Song link copy ho gaya! Ab Instagram par paste karke share karein.');
+    } catch {
+      window.prompt('Song link copy karein:', url);
+      setShareMessage('Song link ko copy karke Instagram par paste karein.');
     }
   }
 
@@ -435,14 +407,12 @@ export default function App() {
 
     if (activeCategory !== 'All') {
       result = result.filter(
-        (song) =>
-          (song.category || '').toLowerCase() === activeCategory.toLowerCase()
+        (song) => (song.category || '').toLowerCase() === activeCategory.toLowerCase()
       );
     }
 
     if (activeSearch) {
       const query = activeSearch.toLowerCase();
-
       result = result.filter((song) =>
         [song.title, song.artist, song.category]
           .filter(Boolean)
@@ -454,21 +424,14 @@ export default function App() {
   }, [songs, activeCategory, activeSearch]);
 
   const trendingSongs = useMemo(
-    () =>
-      [...songs].sort(
-        (a, b) =>
-          Number(b.play_count || 0) - Number(a.play_count || 0)
-      ),
+    () => [...songs].sort((a, b) => Number(b.play_count || 0) - Number(a.play_count || 0)),
     [songs]
   );
 
   const topCharts = trendingSongs.slice(0, 10);
 
   const recentSongs = useMemo(
-    () =>
-      recentIds
-        .map((id) => songs.find((song) => song.id === id))
-        .filter(Boolean),
+    () => recentIds.map((id) => songs.find((song) => song.id === id)).filter(Boolean),
     [recentIds, songs]
   );
 
@@ -484,11 +447,7 @@ export default function App() {
       const name = (song.artist || 'Unknown Artist').trim();
 
       if (!artists[name]) {
-        artists[name] = {
-          name,
-          count: 0,
-          plays: 0
-        };
+        artists[name] = { name, count: 0, plays: 0 };
       }
 
       artists[name].count += 1;
@@ -536,10 +495,7 @@ export default function App() {
             onClick={() => toggleFavourite(song)}
             aria-label="Like song"
           >
-            <Heart
-              size={18}
-              fill={liked ? 'currentColor' : 'none'}
-            />
+            <Heart size={18} fill={liked ? 'currentColor' : 'none'} />
           </button>
 
           {page === 'Top Charts' && (
@@ -548,38 +504,24 @@ export default function App() {
         </div>
 
         <div className="song-card-info">
-          <button
-            className="song-title-button"
-            onClick={() => openDetails(song)}
-          >
+          <button className="song-title-button" onClick={() => openDetails(song)}>
             {song.title || 'Untitled Song'}
           </button>
 
           <p>{song.artist || 'Unknown Artist'}</p>
 
-          <span className="song-category">
-            {song.category || 'Music'}
-          </span>
+          <span className="song-category">{song.category || 'Music'}</span>
 
           <div className="song-metrics">
-            <span>
-              <Play size={12} /> {formatNumber(song.play_count)}
-            </span>
-            <span>
-              <Heart size={12} /> {formatNumber(likeCounts[song.id])}
-            </span>
+            <span><Play size={12} /> {formatNumber(song.play_count)}</span>
+            <span><Heart size={12} /> {formatNumber(likeCounts[song.id])}</span>
           </div>
         </div>
       </article>
     );
   }
 
-  function renderSongSection(
-    title,
-    subtitle,
-    list,
-    icon = <Music2 size={18} />
-  ) {
+  function renderSongSection(title, subtitle, list, icon = <Music2 size={18} />) {
     if (!list.length) return null;
 
     return (
@@ -589,16 +531,11 @@ export default function App() {
             <span className="section-eyebrow">{subtitle}</span>
             <h2>{icon} {title}</h2>
           </div>
-
-          <span className="song-count">
-            {list.length} songs
-          </span>
+          <span className="song-count">{list.length} songs</span>
         </div>
 
         <div className="music-grid">
-          {list.slice(0, 8).map((song, index) =>
-            renderSongCard(song, index)
-          )}
+          {list.slice(0, 8).map((song, index) => renderSongCard(song, index))}
         </div>
       </section>
     );
@@ -616,7 +553,6 @@ export default function App() {
         >
           <ArrowLeft size={18} /> Back to Website
         </button>
-
         <Admin />
       </div>
     );
@@ -640,10 +576,7 @@ export default function App() {
             setPage('Home');
           }}
         >
-          <span className="brand-icon">
-            <Headphones size={23} />
-          </span>
-
+          <span className="brand-icon"><Headphones size={23} /></span>
           <span>
             Punjab<span className="brand-highlight">Music</span>
             <small>.in</small>
@@ -668,7 +601,6 @@ export default function App() {
               className={`nav-link ${page === item.name ? 'active' : ''}`}
               onClick={() => {
                 window.history.pushState({}, '', SITE_BASE);
-
                 setPage(item.name);
                 setDetailSong(null);
                 setActiveSearch('');
@@ -683,18 +615,12 @@ export default function App() {
 
         <div className="sidebar-bottom">
           <div className="sidebar-promo">
-            <div className="promo-icon">
-              <Music2 size={20} />
-            </div>
-
+            <div className="promo-icon"><Music2 size={20} /></div>
             <strong>Feel The Music</strong>
             <p>Your music, your mood.</p>
           </div>
 
-          <button
-            className="admin-nav"
-            onClick={() => setAdminOpen(true)}
-          >
+          <button className="admin-nav" onClick={() => setAdminOpen(true)}>
             <Shield size={17} /> Admin Panel
           </button>
         </div>
@@ -708,21 +634,16 @@ export default function App() {
 
           <form className="search-form" onSubmit={searchSongs}>
             <Search size={19} />
-
             <input
               type="search"
               placeholder="Search songs, artists, categories..."
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
             />
-
             <button type="submit">Search</button>
           </form>
 
-          <button
-            className="top-admin"
-            onClick={() => setAdminOpen(true)}
-          >
+          <button className="top-admin" onClick={() => setAdminOpen(true)}>
             <Shield size={17} /> Admin
           </button>
         </header>
@@ -733,38 +654,27 @@ export default function App() {
               <section className="hero-banner">
                 <div className="hero-copy">
                   <span className="hero-kicker">
-                    <span className="live-dot" />
-                    YOUR MUSIC DESTINATION
+                    <span className="live-dot" /> YOUR MUSIC DESTINATION
                   </span>
 
-                  <h1>
-                    Feel The <span>Music.</span>
-                  </h1>
+                  <h1>Feel The <span>Music.</span></h1>
 
                   <p>
                     Discover Punjabi, Haryanvi, Rajasthani, DJ and Bollywood
                     music — all in one place.
                   </p>
 
-                  <button
-                    onClick={() => setPage('Trending')}
-                    className="hero-cta"
-                  >
-                    <Play size={17} fill="currentColor" />
-                    Explore Music
+                  <button onClick={() => setPage('Trending')} className="hero-cta">
+                    <Play size={17} fill="currentColor" /> Explore Music
                   </button>
                 </div>
 
                 <div className="hero-visual">
                   <div className="hero-orbit orbit-one" />
                   <div className="hero-orbit orbit-two" />
-
                   <div className="hero-disc">
-                    <div className="disc-center">
-                      <Music2 size={34} />
-                    </div>
+                    <div className="disc-center"><Music2 size={34} /></div>
                   </div>
-
                   <div className="hero-floating-note">♫</div>
                 </div>
               </section>
@@ -792,35 +702,16 @@ export default function App() {
                 </div>
               </section>
 
-              {renderSongSection(
-                'Trending Songs',
-                'MOST PLAYED GLOBALLY',
-                trendingSongs,
-                <TrendingUp size={18} />
-              )}
-
-              {renderSongSection(
-                'Top 10 Charts',
-                'TOP SONGS RIGHT NOW',
-                topCharts,
-                <Trophy size={18} />
-              )}
-
-              {renderSongSection(
-                'New Releases',
-                'FRESH MUSIC',
-                newSongs,
-                <Disc3 size={18} />
-              )}
+              {renderSongSection('Trending Songs', 'MOST PLAYED GLOBALLY', trendingSongs, <TrendingUp size={18} />)}
+              {renderSongSection('Top 10 Charts', 'TOP SONGS RIGHT NOW', topCharts, <Trophy size={18} />)}
+              {renderSongSection('New Releases', 'FRESH MUSIC', newSongs, <Disc3 size={18} />)}
 
               {popularArtists.length > 0 && (
                 <section className="music-section">
                   <div className="section-heading">
                     <div>
                       <span className="section-eyebrow">FAN FAVOURITES</span>
-                      <h2>
-                        <Users size={18} /> Popular Artists
-                      </h2>
+                      <h2><Users size={18} /> Popular Artists</h2>
                     </div>
                   </div>
 
@@ -835,15 +726,10 @@ export default function App() {
                           setPage('Search');
                         }}
                       >
-                        <span className="artist-avatar">
-                          <Music2 size={25} />
-                        </span>
-
+                        <span className="artist-avatar"><Music2 size={25} /></span>
                         <span>
                           <strong>{artist.name}</strong>
-                          <small>
-                            {artist.count} songs · {formatNumber(artist.plays)} plays
-                          </small>
+                          <small>{artist.count} songs · {formatNumber(artist.plays)} plays</small>
                         </span>
                       </button>
                     ))}
@@ -862,20 +748,14 @@ export default function App() {
               <div className="details-panel">
                 <div className="details-art">
                   {detailSong.cover_url ? (
-                    <img
-                      src={detailSong.cover_url}
-                      alt={detailSong.title}
-                    />
+                    <img src={detailSong.cover_url} alt={detailSong.title} />
                   ) : (
-                    <div className="details-placeholder">
-                      <Music2 size={70} />
-                    </div>
+                    <div className="details-placeholder"><Music2 size={70} /></div>
                   )}
                 </div>
 
                 <div className="details-info">
                   <span className="section-eyebrow">SONG DETAILS</span>
-
                   <h1>{detailSong.title}</h1>
                   <h3>{detailSong.artist || 'Unknown Artist'}</h3>
 
@@ -889,67 +769,80 @@ export default function App() {
                       </span>
                     )}
 
-                    <span>
-                      <Play size={15} />
-                      {formatNumber(detailSong.play_count)} plays
-                    </span>
-
-                    <span>
-                      <Heart size={15} />
-                      {formatNumber(likeCounts[detailSong.id])} likes
-                    </span>
+                    <span><Play size={15} /> {formatNumber(detailSong.play_count)} plays</span>
+                    <span><Heart size={15} /> {formatNumber(likeCounts[detailSong.id])} likes</span>
                   </div>
 
                   <div className="details-actions">
-                    <button
-                      className="hero-cta"
-                      onClick={() => playSong(detailSong)}
-                    >
-                      <Play size={18} fill="currentColor" />
-                      Play Song
+                    <button className="hero-cta" onClick={() => playSong(detailSong)}>
+                      <Play size={18} fill="currentColor" /> Play Song
                     </button>
 
                     <button
-                      className={`details-fav ${
-                        favourites.includes(detailSong.id) ? 'liked' : ''
-                      }`}
+                      className={`details-fav ${favourites.includes(detailSong.id) ? 'liked' : ''}`}
                       onClick={() => toggleFavourite(detailSong)}
                     >
                       <Heart
                         size={18}
-                        fill={
-                          favourites.includes(detailSong.id)
-                            ? 'currentColor'
-                            : 'none'
-                        }
+                        fill={favourites.includes(detailSong.id) ? 'currentColor' : 'none'}
                       />
-
-                      {favourites.includes(detailSong.id)
-                        ? 'Liked'
-                        : 'Like Song'}
+                      {favourites.includes(detailSong.id) ? 'Liked' : 'Like Song'}
                     </button>
-
-                    <button
-                      className="details-fav"
-                      onClick={() => shareSong(detailSong)}
-                    >
-                      <Share2 size={18} />
-                      Share on WhatsApp
-                    </button>
-
-                    {detailSong.allow_download === true && (
-                      <a
-                        className="details-fav"
-                        href={detailSong.audio_url}
-                        download
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <Download size={18} />
-                        Download Song
-                      </a>
-                    )}
                   </div>
+
+                  <div className="share-panel">
+                    <h3><Share2 size={18} /> Share this song</h3>
+
+                    <div className="share-options">
+                      <button
+                        className="share-option whatsapp-share"
+                        onClick={() => shareSong(detailSong, 'whatsapp')}
+                        aria-label="Share on WhatsApp"
+                      >
+                        <MessageCircle size={20} />
+                        <span>WhatsApp</span>
+                      </button>
+
+                      <button
+                        className="share-option telegram-share"
+                        onClick={() => shareSong(detailSong, 'telegram')}
+                        aria-label="Share on Telegram"
+                      >
+                        <Send size={20} />
+                        <span>Telegram</span>
+                      </button>
+
+                      <button
+                        className="share-option facebook-share"
+                        onClick={() => shareSong(detailSong, 'facebook')}
+                        aria-label="Share on Facebook"
+                      >
+                        <Facebook size={20} />
+                        <span>Facebook</span>
+                      </button>
+
+                      <button
+                        className="share-option instagram-share"
+                        onClick={() => shareSong(detailSong, 'instagram')}
+                        aria-label="Copy link for Instagram"
+                      >
+                        <Instagram size={20} />
+                        <span>Instagram</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {detailSong.allow_download === true && (
+                    <a
+                      className="details-fav"
+                      href={detailSong.audio_url}
+                      download
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <Download size={18} /> Download Song
+                    </a>
+                  )}
 
                   {detailSong.allow_download !== true && (
                     <p className="download-note">
@@ -958,13 +851,11 @@ export default function App() {
                   )}
 
                   {shareMessage && (
-                    <p className="admin-message" role="status">
-                      {shareMessage}
-                    </p>
+                    <p className="admin-message" role="status">{shareMessage}</p>
                   )}
 
                   <p className="song-share-url">
-                    Song link: {`${window.location.origin}${SITE_BASE}song/${getSongSlug(detailSong, songs)}`}
+                    Song link: {getShareData(detailSong).url}
                   </p>
                 </div>
               </div>
@@ -972,9 +863,7 @@ export default function App() {
               {renderSongSection(
                 'More Music',
                 'KEEP LISTENING',
-                songs
-                  .filter((song) => song.id !== detailSong.id)
-                  .slice(0, 4)
+                songs.filter((song) => song.id !== detailSong.id).slice(0, 4)
               )}
             </section>
           )}
@@ -983,11 +872,7 @@ export default function App() {
             <section className="listing-page">
               <div className="page-title-block">
                 <span className="section-eyebrow">PUNJABMUSIC.IN</span>
-
-                <h1>
-                  {page === 'Search' ? 'Search Results' : page}
-                </h1>
-
+                <h1>{page === 'Search' ? 'Search Results' : page}</h1>
                 <p>
                   {page === 'Search'
                     ? `Results for "${activeSearch}"`
@@ -1005,9 +890,7 @@ export default function App() {
                 <div className="category-chips listing-categories">
                   {categories.map((category) => (
                     <button
-                      className={
-                        activeCategory === category ? 'selected' : ''
-                      }
+                      className={activeCategory === category ? 'selected' : ''}
                       key={category}
                       onClick={() => setActiveCategory(category)}
                     >
@@ -1029,24 +912,17 @@ export default function App() {
                         setPage('Search');
                       }}
                     >
-                      <span className="artist-avatar">
-                        <Music2 size={25} />
-                      </span>
-
+                      <span className="artist-avatar"><Music2 size={25} /></span>
                       <span>
                         <strong>{artist.name}</strong>
-                        <small>
-                          {artist.count} songs · {formatNumber(artist.plays)} plays
-                        </small>
+                        <small>{artist.count} songs · {formatNumber(artist.plays)} plays</small>
                       </span>
                     </button>
                   ))}
                 </div>
               ) : (
                 <div className="music-grid listing-grid">
-                  {pageSongs.map((song, index) =>
-                    renderSongCard(song, index)
-                  )}
+                  {pageSongs.map((song, index) => renderSongCard(song, index))}
                 </div>
               )}
 
@@ -1054,9 +930,7 @@ export default function App() {
                 <div className="empty-state">
                   <Music2 size={38} />
                   <h3>No songs found</h3>
-                  <p>
-                    Try another search or check back after songs are uploaded.
-                  </p>
+                  <p>Try another search or check back after songs are uploaded.</p>
                 </div>
               )}
             </section>
@@ -1064,20 +938,14 @@ export default function App() {
 
           {loading && (
             <div className="loading-state">
-              <span className="loader" />
-              Loading music...
+              <span className="loader" /> Loading music...
             </div>
           )}
         </div>
 
         <footer className="site-footer">
-          <div className="footer-brand">
-            <Headphones size={19} />
-            PunjabMusic.in
-          </div>
-
+          <div className="footer-brand"><Headphones size={19} /> PunjabMusic.in</div>
           <p>Feel The Music. Discover your sound.</p>
-
           <span>© {new Date().getFullYear()} PunjabMusic.in</span>
         </footer>
       </main>
@@ -1088,9 +956,7 @@ export default function App() {
             {currentSong.cover_url ? (
               <img src={currentSong.cover_url} alt="" />
             ) : (
-              <div className="player-cover-fallback">
-                <Music2 size={21} />
-              </div>
+              <div className="player-cover-fallback"><Music2 size={21} /></div>
             )}
 
             <div className="player-song-text">
@@ -1099,19 +965,13 @@ export default function App() {
             </div>
 
             <button
-              className={`player-heart ${
-                favourites.includes(currentSong.id) ? 'liked' : ''
-              }`}
+              className={`player-heart ${favourites.includes(currentSong.id) ? 'liked' : ''}`}
               onClick={() => toggleFavourite(currentSong)}
               aria-label="Like song"
             >
               <Heart
                 size={18}
-                fill={
-                  favourites.includes(currentSong.id)
-                    ? 'currentColor'
-                    : 'none'
-                }
+                fill={favourites.includes(currentSong.id) ? 'currentColor' : 'none'}
               />
             </button>
           </div>
@@ -1127,11 +987,9 @@ export default function App() {
                 onClick={() => setPlaying(!playing)}
                 aria-label="Play or pause"
               >
-                {playing ? (
-                  <Pause size={20} fill="currentColor" />
-                ) : (
-                  <Play size={20} fill="currentColor" />
-                )}
+                {playing
+                  ? <Pause size={20} fill="currentColor" />
+                  : <Play size={20} fill="currentColor" />}
               </button>
 
               <button onClick={playNext} aria-label="Next">
@@ -1141,7 +999,6 @@ export default function App() {
 
             <div className="progress-row">
               <span>{formatTime(currentTime)}</span>
-
               <input
                 type="range"
                 min="0"
@@ -1149,29 +1006,19 @@ export default function App() {
                 value={Math.min(currentTime, duration || 0)}
                 onChange={(event) => {
                   const value = Number(event.target.value);
-
-                  if (audioRef.current) {
-                    audioRef.current.currentTime = value;
-                  }
-
+                  if (audioRef.current) audioRef.current.currentTime = value;
                   setCurrentTime(value);
                 }}
               />
-
               <span>{formatTime(duration)}</span>
             </div>
           </div>
 
           <div className="player-volume">
-            <button
-              onClick={() => setMuted(!muted)}
-              aria-label="Mute"
-            >
-              {muted || volume === 0 ? (
-                <VolumeX size={19} />
-              ) : (
-                <Volume2 size={19} />
-              )}
+            <button onClick={() => setMuted(!muted)} aria-label="Mute">
+              {muted || volume === 0
+                ? <VolumeX size={19} />
+                : <Volume2 size={19} />}
             </button>
 
             <input
@@ -1192,12 +1039,8 @@ export default function App() {
       <audio
         ref={audioRef}
         onPlay={() => currentSong && recordPlay(currentSong.id)}
-        onTimeUpdate={() =>
-          setCurrentTime(audioRef.current?.currentTime || 0)
-        }
-        onLoadedMetadata={() =>
-          setDuration(audioRef.current?.duration || 0)
-        }
+        onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime || 0)}
+        onLoadedMetadata={() => setDuration(audioRef.current?.duration || 0)}
         onEnded={playNext}
         onError={() => setPlaying(false)}
       />
