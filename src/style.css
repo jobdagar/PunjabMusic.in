@@ -338,3 +338,213 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--purple); ou
   .song-title-button { font-size: 11px; }
   .song-card-info p { font-size: 10px; }
 }
+/* ===== GLOBAL MUSIC ANALYTICS ===== */
+
+.song-metrics {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-top: 10px;
+  color: #a99dbb;
+  font-size: 10px;
+}
+
+.song-metrics span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.song-metrics svg {
+  color: #b78aff;
+}
+
+.like-button.liked,
+.player-heart.liked,
+.details-fav.liked {
+  color: #ff6b9a !important;
+}
+
+.chart-rank {
+  position: absolute;
+  left: 9px;
+  top: 9px;
+  z-index: 2;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: #9b5cff;
+  color: white;
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 3px 12px #0006;
+}
+
+/* ===== ADMIN ANALYTICS ===== */
+
+.admin-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-header-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.analytics-stats {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 13px;
+  margin: 22px 0;
+}
+
+.analytics-stats > div {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 19px;
+  background: linear-gradient(145deg, #211832, #15111f);
+  border: 1px solid #a36aff30;
+  border-radius: 13px;
+}
+
+.analytics-stats > div svg {
+  color: #bd91ff;
+  width: 22px;
+  height: 22px;
+}
+
+.analytics-stats > div strong {
+  color: white;
+  font: 800 25px 'Outfit', sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.analytics-stats > div span {
+  color: #aaa0ba;
+  font-size: 11px;
+}
+
+.admin-analytics {
+  padding: 20px;
+  margin: 20px 0;
+  background: #15121f;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.admin-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 17px;
+}
+
+.admin-section-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font: 700 18px 'Outfit', sans-serif;
+}
+
+.admin-section-heading h2 svg {
+  color: #bd91ff;
+}
+
+.admin-section-heading > span {
+  color: #9990a8;
+  font-size: 11px;
+}
+
+.analytics-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.analytics-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 550px;
+  font-size: 12px;
+}
+
+.analytics-table th {
+  padding: 12px;
+  text-align: left;
+  color: #bda0e9;
+  background: #211a2c;
+  font-weight: 700;
+}
+
+.analytics-table td {
+  padding: 13px 12px;
+  border-bottom: 1px solid #ffffff10;
+  color: #ded6e9;
+}
+
+.analytics-table tbody tr:hover {
+  background: #211a2b;
+}
+
+.analytics-table td:first-child {
+  color: #bd91ff;
+  font-weight: 800;
+}
+
+.admin-song-info small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 7px;
+  color: #a99dbb;
+  font-size: 10px;
+}
+
+.admin-song-info small svg {
+  color: #bd91ff;
+}
+
+.admin-header-actions button:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+@media (max-width: 760px) {
+  .analytics-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-panel {
+    margin: 10px;
+    padding: 13px;
+  }
+
+  .admin-analytics {
+    padding: 13px;
+  }
+
+  .admin-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-header-actions {
+    width: 100%;
+  }
+
+  .admin-header-actions button {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .song-metrics {
+    gap: 9px;
+    font-size: 9px;
+  }
+}
