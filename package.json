@@ -4,10 +4,13 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/generate-song-pages.js",
-    "preview": "vite preview"
+  
+"scripts": {
+  "dev": "vite",
+  "build": "vite build && node scripts/generate-song-pages.js",
+  "preview": "vite preview"
+},
+
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
