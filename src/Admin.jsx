@@ -1,17 +1,22 @@
-
 import React, { useState, useEffect } from 'react';
 import { supabase } from './lib/supabase';
 import {
   Music2, Upload, LogOut, Trash2, ListMusic,
-  LayoutDashboard, LoaderCircle
+  LayoutDashboard, LoaderCircle, Heart, Play,
+  Trophy, RefreshCw
 } from 'lucide-react';
+
+const number = (value) =>
+  new Intl.NumberFormat('en-IN').format(Number(value || 0));
 
 export default function Admin() {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [songs, setSongs] = useState([]);
+  const [likeCounts, setLikeCounts] = useState({});
   const [uploading, setUploading] = useState(false);
   const [message, setMessage] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
 
   const [form, setForm] = useState({
     title: '',
@@ -21,31 +26,37 @@ export default function Admin() {
 
   const [audio, setAudio] = useState(null);
   const [cover, setCover] = useState(null);
-
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
+    if (!supabase) {
+      setMessage('Supabase configuration missing.');
+      setLoading(false);
+      return;
+    }
+
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) setMessage(error.message);
+      setSession(data?.session || null);
       setLoading(false);
     });
 
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, session) => {
-        setSession(session);
-      }
+      (_event, nextSession) => setSession(nextSession)
     );
 
     return () => listener.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
-    if (session) loadSongs();
+    if (session) loadDashboard();
   }, [session]);
 
-  async function login(e) {
-    e.preventDefault();
+  async function login(event) {
+    event.preventDefault();
+    if (!supabase) return;
+
     setMessage('Logging in...');
 
     const { error } = await supabase.auth.signInWithPassword({
@@ -60,20 +71,40 @@ export default function Admin() {
   async function logout() {
     await supabase.auth.signOut();
     setSongs([]);
+    setLikeCounts({});
   }
 
-  async function loadSongs() {
-    const { data, error } = await supabase
-      .from('songs')
-      .select('*')
-      .order('created_at', { ascending: false });
+  async function loadDashboard() {
+    if (!supabase) return;
 
-    if (error) setMessage(error.message);
-    else setSongs(data || []);
+    setRefreshing(true);
+
+    const [{ data, error }, likesResult] = await Promise.all([
+      supabase.from('songs').select('*').order('created_at', { ascending: false }),
+      supabase.rpc('get_song_like_counts')
+    ]);
+
+    if (error) {
+      setMessage(error.message);
+    } else {
+      setSongs(data || []);
+    }
+
+    if (likesResult.error) {
+      setMessage(likesResult.error.message);
+    } else {
+      const counts = {};
+      (likesResult.data || []).forEach((item) => {
+        counts[item.song_id] = Number(item.like_count || 0);
+      });
+      setLikeCounts(counts);
+    }
+
+    setRefreshing(false);
   }
 
-  async function uploadSong(e) {
-    e.preventDefault();
+  async function uploadSong(event) {
+    event.preventDefault();
 
     if (!audio) {
       setMessage('Please select an MP3 file.');
@@ -104,7 +135,6 @@ export default function Admin() {
 
     try {
       const id = crypto.randomUUID();
-
       audioPath = `${id}-${audio.name.replace(/[^a-zA-Z0-9.-]/g, '_')}`;
 
       const { error: audioError } = await supabase.storage
@@ -148,10 +178,10 @@ export default function Admin() {
       setForm({ title: '', artist: '', category: 'Punjabi' });
       setAudio(null);
       setCover(null);
-      e.target.reset();
+      event.target.reset();
 
       setMessage('Song uploaded successfully!');
-      await loadSongs();
+      await loadDashboard();
 
     } catch (error) {
       if (audioPath) {
@@ -172,7 +202,7 @@ export default function Admin() {
 
     const paths = [song.audio_url, song.cover_url]
       .filter(Boolean)
-      .map(url => url.split('/music/').pop())
+      .map((url) => url.split('/music/').pop())
       .filter(Boolean);
 
     const { error } = await supabase
@@ -190,11 +220,23 @@ export default function Admin() {
     }
 
     setMessage('Song deleted.');
-    await loadSongs();
+    await loadDashboard();
   }
 
+  const totalPlays = songs.reduce(
+    (total, song) => total + Number(song.play_count || 0), 0
+  );
+
+  const totalLikes = Object.values(likeCounts).reduce(
+    (total, count) => total + Number(count || 0), 0
+  );
+
+  const topSongs = [...songs]
+    .sort((a, b) => Number(b.play_count || 0) - Number(a.play_count || 0))
+    .slice(0, 10);
+
   if (loading) {
-    return <div className="admin-loading">Loading...</div>;
+    return <div className="admin-loading">Loading Admin...</div>;
   }
 
   if (!session) {
@@ -210,7 +252,7 @@ export default function Admin() {
             type="email"
             required
             value={email}
-            onChange={e => setEmail(e.target.value)}
+            onChange={(event) => setEmail(event.target.value)}
             placeholder="Admin email"
           />
 
@@ -219,7 +261,7 @@ export default function Admin() {
             type="password"
             required
             value={password}
-            onChange={e => setPassword(e.target.value)}
+            onChange={(event) => setPassword(event.target.value)}
             placeholder="Password"
           />
 
@@ -234,7 +276,12 @@ export default function Admin() {
     <div className="admin-panel">
       <header className="admin-header">
         <h2><Music2 /> Punjab<span>music</span></h2>
-        <button onClick={logout}><LogOut size={17} /> Logout</button>
+        <div className="admin-header-actions">
+          <button onClick={loadDashboard} disabled={refreshing}>
+            <RefreshCw size={16} /> Refresh
+          </button>
+          <button onClick={logout}><LogOut size={17} /> Logout</button>
+        </div>
       </header>
 
       <div className="admin-content">
@@ -242,22 +289,68 @@ export default function Admin() {
           <LayoutDashboard size={26} />
           <div>
             <h1>Admin Dashboard</h1>
-            <p>Manage your music platform</p>
+            <p>Manage your music platform and analytics</p>
           </div>
         </div>
 
-        <div className="admin-stats">
+        <div className="admin-stats analytics-stats">
           <div>
             <Music2 />
-            <strong>{songs.length}</strong>
+            <strong>{number(songs.length)}</strong>
             <span>Total Songs</span>
           </div>
           <div>
+            <Play />
+            <strong>{number(totalPlays)}</strong>
+            <span>Global Plays</span>
+          </div>
+          <div>
+            <Heart />
+            <strong>{number(totalLikes)}</strong>
+            <span>Global Likes</span>
+          </div>
+          <div>
             <ListMusic />
-            <strong>{new Set(songs.map(s => s.category)).size}</strong>
+            <strong>{new Set(songs.map((song) => song.category)).size}</strong>
             <span>Categories</span>
           </div>
         </div>
+
+        <section className="admin-analytics">
+          <div className="admin-section-heading">
+            <h2><Trophy /> Top 10 Most Played Songs</h2>
+            <span>All-time plays</span>
+          </div>
+
+          {topSongs.length ? (
+            <div className="analytics-table-wrap">
+              <table className="analytics-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Song</th>
+                    <th>Artist</th>
+                    <th>Plays</th>
+                    <th>Likes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topSongs.map((song, index) => (
+                    <tr key={song.id}>
+                      <td>{index + 1}</td>
+                      <td>{song.title}</td>
+                      <td>{song.artist || 'Unknown'}</td>
+                      <td>{number(song.play_count)}</td>
+                      <td>{number(likeCounts[song.id])}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p>No songs available yet.</p>
+          )}
+        </section>
 
         <section className="upload-card">
           <h2><Upload /> Upload New Song</h2>
@@ -267,7 +360,7 @@ export default function Admin() {
             <input
               required
               value={form.title}
-              onChange={e => setForm({ ...form, title: e.target.value })}
+              onChange={(event) => setForm({ ...form, title: event.target.value })}
               placeholder="Enter song name"
             />
 
@@ -275,17 +368,17 @@ export default function Admin() {
             <input
               required
               value={form.artist}
-              onChange={e => setForm({ ...form, artist: e.target.value })}
+              onChange={(event) => setForm({ ...form, artist: event.target.value })}
               placeholder="Enter singer name"
             />
 
             <label>Category</label>
             <select
               value={form.category}
-              onChange={e => setForm({ ...form, category: e.target.value })}
+              onChange={(event) => setForm({ ...form, category: event.target.value })}
             >
               {['Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood']
-                .map(cat => <option key={cat}>{cat}</option>)}
+                .map((category) => <option key={category}>{category}</option>)}
             </select>
 
             <label>MP3 Audio File</label>
@@ -293,14 +386,14 @@ export default function Admin() {
               required
               type="file"
               accept=".mp3,audio/mpeg"
-              onChange={e => setAudio(e.target.files[0])}
+              onChange={(event) => setAudio(event.target.files[0])}
             />
 
             <label>Cover Image (Optional)</label>
             <input
               type="file"
               accept="image/*"
-              onChange={e => setCover(e.target.files[0])}
+              onChange={(event) => setCover(event.target.files[0])}
             />
 
             <button type="submit" disabled={uploading}>
@@ -316,11 +409,15 @@ export default function Admin() {
         <section className="song-list">
           <h2><ListMusic /> Uploaded Songs ({songs.length})</h2>
 
-          {songs.map(song => (
+          {songs.map((song) => (
             <div className="admin-song" key={song.id}>
-              <div>
+              <div className="admin-song-info">
                 <strong>{song.title}</strong>
                 <p>{song.artist} • {song.category}</p>
+                <small>
+                  <Play size={12} /> {number(song.play_count)} plays
+                  <Heart size={12} /> {number(likeCounts[song.id])} likes
+                </small>
               </div>
               <button onClick={() => deleteSong(song)} aria-label="Delete song">
                 <Trash2 />
