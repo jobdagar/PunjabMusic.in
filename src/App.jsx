@@ -4,7 +4,8 @@ import {
   Home, TrendingUp, Music2, Disc3, Search,
   Heart, Play, Pause, SkipBack, SkipForward,
   Headphones, Menu, X, Library, Radio,
-  LoaderCircle, RefreshCw, ArrowLeft
+  LoaderCircle, RefreshCw, ArrowLeft,
+  Volume2, Volume1, VolumeX
 } from 'lucide-react';
 
 import Admin from './Admin';
@@ -12,17 +13,32 @@ import { supabase } from './lib/supabase';
 
 const categories = ['Punjabi', 'Haryanvi', 'Rajasthani', 'DJ', 'Bollywood'];
 
+function formatTime(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
 export default function App() {
   const [songs, setSongs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(null);
+
   const [search, setSearch] = useState('');
   const [submittedSearch, setSubmittedSearch] = useState('');
   const [active, setActive] = useState('Home');
   const [mobileMenu, setMobileMenu] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [volume, setVolume] = useState(0.8);
+  const [muted, setMuted] = useState(false);
 
   const [favorites, setFavorites] = useState(() => {
     try {
@@ -49,6 +65,14 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('pm_play_counts', JSON.stringify(playCounts));
   }, [playCounts]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    audio.volume = volume;
+    audio.muted = muted;
+  }, [volume, muted]);
 
   async function loadSongs() {
     if (!supabase) {
@@ -91,11 +115,13 @@ export default function App() {
 
   function playSong(song) {
     if (current?.id === song.id) {
-      setPlaying(!playing);
+      setPlaying(prev => !prev);
       return;
     }
 
     setCurrent(song);
+    setCurrentTime(0);
+    setDuration(0);
     setPlaying(true);
 
     setPlayCounts(prev => ({
@@ -116,14 +142,50 @@ export default function App() {
     if (!songs.length) return;
 
     const index = songs.findIndex(song => song.id === current?.id);
-    playSong(songs[(index + 1) % songs.length]);
+    const next = songs[(index + 1) % songs.length];
+
+    setCurrent(next);
+    setCurrentTime(0);
+    setDuration(0);
+    setPlaying(true);
+
+    setPlayCounts(prev => ({
+      ...prev,
+      [next.id]: (prev[next.id] || 0) + 1
+    }));
   }
 
   function playPrevious() {
     if (!songs.length) return;
 
+    const audio = audioRef.current;
+
+    if (audio && audio.currentTime > 3) {
+      audio.currentTime = 0;
+      setCurrentTime(0);
+      return;
+    }
+
     const index = songs.findIndex(song => song.id === current?.id);
-    playSong(songs[(index - 1 + songs.length) % songs.length]);
+    const previous = songs[(index - 1 + songs.length) % songs.length];
+
+    setCurrent(previous);
+    setCurrentTime(0);
+    setDuration(0);
+    setPlaying(true);
+
+    setPlayCounts(prev => ({
+      ...prev,
+      [previous.id]: (prev[previous.id] || 0) + 1
+    }));
+  }
+
+  function seekSong(value) {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(audio.duration)) return;
+
+    audio.currentTime = Number(value);
+    setCurrentTime(Number(value));
   }
 
   function changePage(page) {
@@ -191,12 +253,20 @@ export default function App() {
     );
   }
 
+  const progress = duration > 0
+    ? Math.min((currentTime / duration) * 100, 100)
+    : 0;
+
   return (
     <div className="app">
 
       <audio
         ref={audioRef}
         src={current?.audio_url || undefined}
+        preload="metadata"
+        onTimeUpdate={e => setCurrentTime(e.currentTarget.currentTime)}
+        onLoadedMetadata={e => setDuration(e.currentTarget.duration)}
+        onDurationChange={e => setDuration(e.currentTarget.duration)}
         onEnded={playNext}
         onError={() => setPlaying(false)}
       />
@@ -483,8 +553,18 @@ export default function App() {
 
       </main>
 
-      <div className="player">
-        <div className="now-playing">
+      <div
+        className="player"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr) minmax(180px, 1.4fr) minmax(100px, 1fr)',
+          alignItems: 'center',
+          gap: '15px',
+          padding: '12px 20px',
+          minHeight: '90px'
+        }}
+      >
+        <div className="now-playing" style={{ minWidth: 0 }}>
           <div className="mini-cover">
             {current?.cover_url
               ? <img
@@ -500,41 +580,137 @@ export default function App() {
               : <Disc3 />}
           </div>
 
-          <div>
-            <strong>{current?.title || 'Punjabmusic.in'}</strong>
-            <small>{current?.artist || 'Feel The Music'}</small>
+          <div style={{ minWidth: 0 }}>
+            <strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {current?.title || 'Punjabmusic.in'}
+            </strong>
+            <small style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {current?.artist || 'Feel The Music'}
+            </small>
+          </div>
+
+          {current && (
+            <button
+              className="heart-btn"
+              aria-label="Add to favourites"
+              onClick={() => toggleFavorite(current)}
+            >
+              <Heart
+                size={18}
+                fill={favorites.includes(current.id) ? '#b85cff' : 'none'}
+                color={favorites.includes(current.id) ? '#b85cff' : 'currentColor'}
+              />
+            </button>
+          )}
+        </div>
+
+        <div style={{ width: '100%', minWidth: 0 }}>
+          <div
+            className="player-controls"
+            style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '22px' }}
+          >
+            <button aria-label="Previous" onClick={playPrevious} disabled={!songs.length}>
+              <SkipBack />
+            </button>
+
+            <button
+              className="main-play"
+              aria-label={playing ? 'Pause' : 'Play'}
+              onClick={() => {
+                if (!current && songs.length) {
+                  playSong(songs[0]);
+                } else if (current) {
+                  setPlaying(prev => !prev);
+                }
+              }}
+              disabled={!songs.length}
+            >
+              {playing
+                ? <Pause fill="currentColor" />
+                : <Play fill="currentColor" />}
+            </button>
+
+            <button aria-label="Next" onClick={playNext} disabled={!songs.length}>
+              <SkipForward />
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '9px',
+              width: '100%',
+              marginTop: '8px',
+              fontSize: '11px',
+              color: '#aaa'
+            }}
+          >
+            <span style={{ minWidth: '32px', textAlign: 'right' }}>
+              {formatTime(currentTime)}
+            </span>
+
+            <input
+              type="range"
+              min="0"
+              max={duration || 0}
+              step="0.1"
+              value={Math.min(currentTime, duration || 0)}
+              onChange={e => seekSong(e.target.value)}
+              disabled={!current || !duration}
+              aria-label="Song progress"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                height: '5px',
+                accentColor: '#b85cff',
+                cursor: duration ? 'pointer' : 'default'
+              }}
+            />
+
+            <span style={{ minWidth: '32px' }}>
+              {formatTime(duration)}
+            </span>
           </div>
         </div>
 
-        <div className="player-controls">
-          <button aria-label="Previous" onClick={playPrevious} disabled={!songs.length}>
-            <SkipBack />
-          </button>
-
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: '9px'
+          }}
+        >
           <button
-            className="main-play"
-            onClick={() => {
-              if (!current && songs.length) {
-                playSong(songs[0]);
-              } else {
-                setPlaying(!playing);
-              }
-            }}
-            disabled={!songs.length}
+            aria-label={muted ? 'Unmute' : 'Mute'}
+            onClick={() => setMuted(prev => !prev)}
+            style={{ color: 'inherit', background: 'transparent', border: 0, cursor: 'pointer' }}
           >
-            {playing
-              ? <Pause fill="currentColor" />
-              : <Play fill="currentColor" />}
+            {muted || volume === 0
+              ? <VolumeX size={20} />
+              : volume < 0.5
+                ? <Volume1 size={20} />
+                : <Volume2 size={20} />}
           </button>
 
-          <button aria-label="Next" onClick={playNext} disabled={!songs.length}>
-            <SkipForward />
-          </button>
-        </div>
-
-        <div className="player-status">
-          <span>{playing ? 'Playing' : 'Ready to play'}</span>
-          <Radio size={19} />
+          <input
+            type="range"
+            min="0"
+            max="1"
+            step="0.01"
+            value={muted ? 0 : volume}
+            onChange={e => {
+              setVolume(Number(e.target.value));
+              setMuted(false);
+            }}
+            aria-label="Volume"
+            style={{
+              width: '85px',
+              accentColor: '#b85cff',
+              cursor: 'pointer'
+            }}
+          />
         </div>
       </div>
 
