@@ -92,6 +92,18 @@ function setMeta(html, attribute, key, value) {
   );
 }
 
+// Remove meta tag when no valid value is available
+function removeMeta(html, attribute, key) {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const regex = new RegExp(
+    `<meta\\s+[^>]*${attribute}=["']${escapedKey}["'][^>]*>`,
+    'i'
+  );
+
+  return html.replace(regex, '');
+}
+
 // Add or update canonical URL
 function setCanonical(html, url) {
   const tag = `<link rel="canonical" href="${escapeHtml(url)}" />`;
@@ -108,6 +120,32 @@ function setCanonical(html, url) {
   );
 }
 
+// Add or update structured data
+function setStructuredData(html, data) {
+  const json = JSON.stringify(data, null, 2)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026');
+
+  const tag = `
+  <script type="application/ld+json" id="song-structured-data">
+${json}
+  </script>
+`;
+
+  const regex =
+    /<script\s+[^>]*id=["']song-structured-data["'][^>]*>[\s\S]*?<\/script>/i;
+
+  if (regex.test(html)) {
+    return html.replace(regex, tag.trim());
+  }
+
+  return html.replace(
+    '</head>',
+    `${tag}\n  </head>`
+  );
+}
+
 // Validate image URL
 function validImageUrl(value) {
   try {
@@ -119,6 +157,24 @@ function validImageUrl(value) {
   } catch {
     return '';
   }
+}
+
+// Create a useful SEO description
+function createDescription(song) {
+  const title = song.title || 'Music';
+  const artist = song.artist || 'Unknown Artist';
+  const category = song.category
+    ? `${song.category} music`
+    : 'Punjabi, Haryanvi, Rajasthani and DJ music';
+
+  const description =
+    `Listen to ${title} by ${artist} online on PunjabMusic.in. Explore more ${category} and discover new songs.`;
+
+  if (description.length <= 160) {
+    return description;
+  }
+
+  return `${description.slice(0, 157).trimEnd()}...`;
 }
 
 // Generate sitemap and robots.txt
@@ -230,8 +286,7 @@ async function main() {
     const pageTitle =
       `${title} - ${artist} | PunjabMusic.in`;
 
-    const description =
-      `Listen to ${title} by ${artist} on PunjabMusic.in. Discover Punjabi, Haryanvi, Rajasthani, DJ and Bollywood music.`;
+    const description = createDescription(song);
 
     const songUrl =
       `${HOME_URL}song/${encodeURIComponent(slug)}/`;
@@ -240,11 +295,13 @@ async function main() {
 
     let html = template;
 
+    // Page title
     html = html.replace(
       /<title>[\s\S]*?<\/title>/i,
       `<title>${escapeHtml(pageTitle)}</title>`
     );
 
+    // Search engine description
     html = setMeta(
       html,
       'name',
@@ -252,6 +309,15 @@ async function main() {
       description
     );
 
+    // Allow search engines to index the page
+    html = setMeta(
+      html,
+      'name',
+      'robots',
+      'index, follow, max-image-preview:large'
+    );
+
+    // Open Graph information
     html = setMeta(
       html,
       'property',
@@ -287,6 +353,7 @@ async function main() {
       songUrl
     );
 
+    // Twitter sharing information
     html = setMeta(
       html,
       'name',
@@ -308,6 +375,7 @@ async function main() {
       description
     );
 
+    // Song cover image
     if (imageUrl) {
       html = setMeta(
         html,
@@ -322,10 +390,58 @@ async function main() {
         'twitter:image',
         imageUrl
       );
+
+      html = setMeta(
+        html,
+        'property',
+        'og:image:alt',
+        `${title} cover image`
+      );
+
+      html = setMeta(
+        html,
+        'name',
+        'twitter:image:alt',
+        `${title} cover image`
+      );
+    } else {
+      html = removeMeta(html, 'property', 'og:image');
+      html = removeMeta(html, 'name', 'twitter:image');
+      html = removeMeta(html, 'property', 'og:image:alt');
+      html = removeMeta(html, 'name', 'twitter:image:alt');
     }
 
+    // Correct canonical URL
     html = setCanonical(html, songUrl);
 
+    // Structured data for search engines
+    const structuredData = {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: pageTitle,
+      description,
+      url: songUrl,
+      mainEntity: {
+        '@type': 'MusicRecording',
+        name: title,
+        url: songUrl,
+        ...(song.category
+          ? { genre: song.category }
+          : {})
+      },
+      ...(imageUrl
+        ? {
+            primaryImageOfPage: {
+              '@type': 'ImageObject',
+              url: imageUrl
+            }
+          }
+        : {})
+    };
+
+    html = setStructuredData(html, structuredData);
+
+    // Create song page
     const outputDir = path.resolve('dist/song', slug);
 
     await fs.mkdir(outputDir, { recursive: true });
