@@ -80,7 +80,7 @@ const legalPages = {
       },
       {
         heading: 'Contact email',
-        text: 'Add your official contact email address here before publishing this page: [अपना संपर्क ईमेल यहाँ जोड़ें]'
+        text: 'Add your official contact email address here before publishing this page: [ PunjabMusic8@gmail.com ]'
       }
     ]
   },
